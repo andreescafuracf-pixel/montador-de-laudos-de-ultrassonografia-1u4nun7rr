@@ -2,7 +2,7 @@ import { useState, useCallback } from 'react'
 import { ExtractedDocxContent } from '@/utils/docxProcessor'
 import { ExamImage, sanitizeFilename } from '@/utils/imageUtils'
 import { generateDocxDocument } from '@/utils/docxGenerator'
-import { generatePdfDocument } from '@/utils/pdfGenerator'
+import { generatePdfFromDocx } from '@/utils/pdfGenerator'
 import { useToast } from '@/hooks/use-toast'
 
 export interface GeneratedDocuments {
@@ -52,16 +52,17 @@ export function useDocumentGenerator() {
         const docxFileName = `${baseName}.docx`
         const pdfFileName = `${baseName}.pdf`
 
-        // Step 1: Generate DOCX
+        // Step 1: Generate DOCX with full fidelity (all original XML formatting, headers, footers and photos)
         setProgressStage('Gerando documento Word com layout original...')
-        await new Promise((r) => setTimeout(r, 200))
+        await new Promise((r) => setTimeout(r, 150))
         const docxBlob = await generateDocxDocument(template, images)
         const docxUrl = URL.createObjectURL(docxBlob)
 
-        // Step 2: Generate PDF
-        setProgressStage('Convertendo e montando documento PDF...')
-        await new Promise((r) => setTimeout(r, 200))
-        const pdfBlob = await generatePdfDocument(template, images)
+        // Step 2: Generate PDF directly FROM the assembled DOCX Blob to guarantee 100% identical layout
+        setProgressStage('Renderizando documento Word para conversão em PDF...')
+        const pdfBlob = await generatePdfFromDocx(docxBlob, {
+          onProgress: (stage) => setProgressStage(stage),
+        })
         const pdfUrl = URL.createObjectURL(pdfBlob)
 
         setGeneratedDocs({
