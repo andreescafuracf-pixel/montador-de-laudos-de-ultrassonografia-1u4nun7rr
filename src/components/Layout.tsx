@@ -19,7 +19,7 @@ export default function Layout() {
                 </span>
               </h1>
               <p className="text-xs text-gray-500 hidden sm:block">
-                Diagramação Automática Word (.docx) e PDF com Padrão Visual
+                Diagramação Automática Word (.docx) com Padrão Visual e Biometria
               </p>
             </div>
           </div>

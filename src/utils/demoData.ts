@@ -49,7 +49,7 @@ export async function createDemoReportAndImages(): Promise<{
     })
     .join('')
 
-  // Build a synthetic valid DOCX ArrayBuffer so that generateDocxDocument & docx-preview have a real Word base
+  // Build a synthetic valid DOCX ArrayBuffer so that generateDocxDocument has a real Word base
   const demoDocxArrayBuffer = await createDemoDocxArrayBuffer(paragraphs, patientData)
 
   const report: ExtractedDocxContent = {

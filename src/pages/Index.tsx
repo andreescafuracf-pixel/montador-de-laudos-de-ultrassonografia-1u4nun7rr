@@ -388,12 +388,12 @@ export default function Index() {
                   {isGenerating ? (
                     <>
                       <Loader2 className="w-5 h-5 animate-spin" />
-                      <span>{progressStage || 'Montando Documentos...'}</span>
+                      <span>{progressStage || 'Montando Laudo Word...'}</span>
                     </>
                   ) : (
                     <>
                       <FileText className="w-5 h-5" />
-                      <span>GERAR DOCUMENTOS (Word + PDF)</span>
+                      <span>GERAR LAUDO WORD</span>
                     </>
                   )}
                 </Button>
@@ -416,9 +416,9 @@ export default function Index() {
             ) : (
               <div className="text-center p-12 bg-white rounded-2xl border border-gray-200 space-y-4">
                 <FileText className="w-12 h-12 text-[#0D7C9E] mx-auto animate-pulse" />
-                <h3 className="text-lg font-bold text-gray-900">Pronto para gerar os documentos</h3>
+                <h3 className="text-lg font-bold text-gray-900">Pronto para gerar o laudo Word</h3>
                 <p className="text-sm text-gray-500 max-w-md mx-auto">
-                  Clique no botão abaixo para iniciar a geração instantânea do Word e PDF.
+                  Clique no botão abaixo para iniciar a geração instantânea do arquivo Word (.docx).
                 </p>
                 <Button
                   type="button"
@@ -427,7 +427,7 @@ export default function Index() {
                   disabled={isGenerating}
                   className="bg-[#0D7C9E] hover:bg-[#09607A] text-white font-bold text-sm px-8 h-12 rounded-xl"
                 >
-                  {isGenerating ? 'Gerando...' : 'Gerar Documentos Agora'}
+                  {isGenerating ? 'Gerando...' : 'GERAR LAUDO WORD'}
                 </Button>
               </div>
             )}

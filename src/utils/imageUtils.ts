@@ -86,7 +86,7 @@ function getImageDimensions(url: string): Promise<{ width: number; height: numbe
 }
 
 /**
- * Create a rotated/cropped canvas and return as data URL or ArrayBuffer for Word/PDF
+ * Create a rotated/cropped canvas and return as data URL or ArrayBuffer for Word
  */
 export async function getRotatedImageDataUrl(
   image: ExamImage,

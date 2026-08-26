@@ -37,7 +37,7 @@ export const steps: StepItem[] = [
   {
     number: 4,
     title: 'Download',
-    subtitle: 'DOCX & PDF',
+    subtitle: 'Laudo Word (.docx)',
     icon: <Download className="w-5 h-5" />,
   },
 ]
