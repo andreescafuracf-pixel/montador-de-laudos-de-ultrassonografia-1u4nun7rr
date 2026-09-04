@@ -4,14 +4,6 @@
 /**
  * Interface representing extracted report content from .docx
  */
-export interface PdfRenderedPage {
-  pageNumber: number
-  dataUrl: string
-  width: number
-  height: number
-  aspectRatio: number
-}
-
 export interface ExtractedDocxContent {
   rawText: string
   htmlContent: string
@@ -22,8 +14,6 @@ export interface ExtractedDocxContent {
   originalFileArrayBuffer?: ArrayBuffer
   hasHeader: boolean
   hasFooter: boolean
-  isPdfSource?: boolean
-  pdfPages?: PdfRenderedPage[]
   margins?: {
     top: number
     bottom: number

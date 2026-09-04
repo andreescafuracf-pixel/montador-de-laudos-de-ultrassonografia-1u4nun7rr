@@ -111,13 +111,10 @@ export function DropZone({
       )}
 
       {/* Informative formats supported pills */}
-      {accept.includes('.pdf') && (
+      {accept.includes('.docx') && (
         <div className="absolute top-4 left-4 hidden sm:flex items-center gap-1.5 text-[11px] font-semibold text-gray-500">
-          <span className="bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded-md">
+          <span className="bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded-md font-bold">
             DOCX
-          </span>
-          <span className="bg-red-50 text-red-700 border border-red-200 px-2 py-0.5 rounded-md font-bold">
-            PDF
           </span>
           <span className="bg-gray-100 text-gray-600 border border-gray-200 px-1.5 py-0.5 rounded-md">
             DOC

@@ -4,11 +4,8 @@ import { ExtractedDocxContent } from './docxProcessor'
 import { ExamImage } from './imageUtils'
 import JSZip from 'jszip'
 
-describe('docxGenerator - Preservação de PDF e fotos', () => {
-  it('gera DOCX com as 2 folhas do PDF preservadas como imagens no início seguidas pelas fotos', async () => {
-    // Simula as 2 páginas renderizadas do PDF
-    const dummyPage1Data = 'data:image/jpeg;base64,' + btoa('dummy-page-1-binary-jpeg-data')
-    const dummyPage2Data = 'data:image/jpeg;base64,' + btoa('dummy-page-2-binary-jpeg-data')
+describe('docxGenerator - Montagem de Laudo Word e fotos', () => {
+  it('gera DOCX com cabeçalho, dados da paciente e fotos do exame com biometria', async () => {
     const dummyPhotoData = 'data:image/jpeg;base64,' + btoa('dummy-ultrasound-photo-binary')
 
     const template: ExtractedDocxContent = {
@@ -24,26 +21,9 @@ describe('docxGenerator - Preservação de PDF e fotos', () => {
         crm: 'CRM/SP 12345',
         gestationalAge: '20 semanas',
       },
-      originalFileName: 'Laudo_2_Folhas.pdf',
-      hasHeader: false,
-      hasFooter: false,
-      isPdfSource: true,
-      pdfPages: [
-        {
-          pageNumber: 1,
-          dataUrl: dummyPage1Data,
-          width: 1240,
-          height: 1754,
-          aspectRatio: 1240 / 1754,
-        },
-        {
-          pageNumber: 2,
-          dataUrl: dummyPage2Data,
-          width: 1240,
-          height: 1754,
-          aspectRatio: 1240 / 1754,
-        },
-      ],
+      originalFileName: 'Modelo_Laudo.docx',
+      hasHeader: true,
+      hasFooter: true,
     }
 
     const mockImages: ExamImage[] = [
@@ -81,17 +61,14 @@ describe('docxGenerator - Preservação de PDF e fotos', () => {
     const arrayBuffer = await docxBlob.arrayBuffer()
     const zip = await JSZip.loadAsync(arrayBuffer)
 
-    // Verifica se as duas folhas do PDF e as imagens do exame foram adicionadas na pasta media/
-    expect(zip.file('word/media/pdf_page_1.jpg')).not.toBeNull()
-    expect(zip.file('word/media/pdf_page_2.jpg')).not.toBeNull()
+    // Verifica se as imagens do exame foram adicionadas na pasta media/
     expect(zip.file('word/media/image_exam_1.jpg')).not.toBeNull()
     expect(zip.file('word/media/image_exam_2.jpg')).not.toBeNull()
 
     // Verifica o document.xml
     const docXml = await zip.file('word/document.xml')?.async('string')
     expect(docXml).toBeDefined()
-    expect(docXml).toContain('Folha 1 do Laudo Original')
-    expect(docXml).toContain('Folha 2 do Laudo Original')
     expect(docXml).toContain('DOCUMENTAÇÃO FOTOGRÁFICA DO EXAME')
+    expect(docXml).toContain('FULANA DE TAL')
   })
 })

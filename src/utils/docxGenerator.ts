@@ -1,5 +1,5 @@
 import JSZip from 'jszip'
-import { ExtractedDocxContent, PdfRenderedPage } from './docxProcessor'
+import { ExtractedDocxContent } from './docxProcessor'
 import { ExamImage, getRotatedImageDataUrl, dataUrlToUint8Array } from './imageUtils'
 
 /**
@@ -21,24 +21,14 @@ export async function generateDocxDocument(
   template: ExtractedDocxContent,
   images: ExamImage[],
 ): Promise<Blob> {
-  const isPdfSource =
-    template.isPdfSource ||
-    (template.originalFileName && template.originalFileName.toLowerCase().endsWith('.pdf')) ||
-    (template.pdfPages && template.pdfPages.length > 0)
-
   let zip: JSZip
 
-  if (isPdfSource && template.pdfPages && template.pdfPages.length > 0) {
-    // PDF SOURCE FLOW:
-    // Insert each PDF page as an exact high-res image filling the A4 page at the beginning of the DOCX.
-    // Zero layout change, stamps, signatures and original styling are 100% preserved.
-    zip = await createDocxFromPdfPages(template.pdfPages)
-  } else if (template.originalFileArrayBuffer) {
+  if (template.originalFileArrayBuffer) {
     // DOCX SOURCE FLOW:
     // Keep the exact original DOCX file and append exam photos
     zip = await JSZip.loadAsync(template.originalFileArrayBuffer)
   } else {
-    // Fallback if no array buffer and no PDF pages (e.g. pure text template)
+    // Fallback if no array buffer (e.g. pure text template)
     zip = await createDocxFromTemplate(template)
   }
 
@@ -419,174 +409,6 @@ function escapeXml(str: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;')
-}
-
-/**
- * Generates a clean DOCX package containing each PDF page as an exact high-res image.
- * Fits within standard A4 margins (approx 17.5 cm × 24.7 cm printable area)
- * with a page break between consecutive PDF pages.
- */
-async function createDocxFromPdfPages(pdfPages: PdfRenderedPage[]): Promise<JSZip> {
-  const zip = new JSZip()
-
-  zip.file(
-    '[Content_Types].xml',
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-  <Default Extension="xml" ContentType="application/xml"/>
-  <Default Extension="jpg" ContentType="image/jpeg"/>
-  <Default Extension="jpeg" ContentType="image/jpeg"/>
-  <Default Extension="png" ContentType="image/png"/>
-  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
-</Types>`,
-  )
-
-  zip.file(
-    '_rels/.rels',
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
-</Relationships>`,
-  )
-
-  // Document relationships
-  const relsParser = new DOMParser()
-  const relsDoc = relsParser.parseFromString(
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-</Relationships>`,
-    'text/xml',
-  )
-  const relationshipsNode = relsDoc.documentElement
-
-  // Printable dimensions in EMUs:
-  // A4 page: 21.0 cm x 29.7 cm
-  // With 1.0 cm margins (360,000 EMUs / 567 twips):
-  // Available width: 19.0 cm = 6,840,000 EMUs
-  // Available height: 27.7 cm = 9,972,000 EMUs
-  const maxAvailableWidthEmu = 19.0 * CM_TO_EMU // 6,840,000
-  const maxAvailableHeightEmu = 27.2 * CM_TO_EMU // 9,792,000
-
-  let docBodyContent = ''
-
-  for (let i = 0; i < pdfPages.length; i++) {
-    const page = pdfPages[i]
-    const rId = `rIdPdfPage${i + 1}`
-    const docPrId = 500 + (i + 1)
-    const mediaFileName = `media/pdf_page_${i + 1}.jpg`
-
-    // Extract bytes from dataUrl
-    const u8arr = dataUrlToUint8Array(page.dataUrl)
-    zip.file(`word/${mediaFileName}`, u8arr)
-
-    // Add relationship
-    const relNode = relsDoc.createElement('Relationship')
-    relNode.setAttribute('Id', rId)
-    relNode.setAttribute(
-      'Type',
-      'http://schemas.openxmlformats.org/officeDocument/2006/relationships/image',
-    )
-    relNode.setAttribute('Target', mediaFileName)
-    relationshipsNode.appendChild(relNode)
-
-    // Calculate dimensions maintaining aspect ratio
-    const pageAspect =
-      page.aspectRatio || (page.width && page.height ? page.width / page.height : 210 / 297)
-
-    let finalWidthEmu = maxAvailableWidthEmu
-    let finalHeightEmu = Math.round(finalWidthEmu / pageAspect)
-
-    if (finalHeightEmu > maxAvailableHeightEmu) {
-      finalHeightEmu = maxAvailableHeightEmu
-      finalWidthEmu = Math.round(finalHeightEmu * pageAspect)
-    }
-
-    // Page break between multiple PDF pages (before page 2, 3...)
-    if (i > 0) {
-      docBodyContent += `
-        <w:p>
-          <w:r>
-            <w:br w:type="page"/>
-          </w:r>
-        </w:p>
-      `
-    }
-
-    docBodyContent += `
-      <w:p>
-        <w:pPr>
-          <w:jc w:val="center"/>
-          <w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>
-        </w:pPr>
-        <w:r>
-          <w:drawing>
-            <wp:inline distT="0" distB="0" distL="0" distR="0"
-                       xmlns:wp="http://schemas.openxmlformats.org/wordprocessingml/2006/main/drawing"
-                       xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
-                       xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"
-                       xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-              <wp:extent cx="${finalWidthEmu}" cy="${finalHeightEmu}"/>
-              <wp:effectExtent l="0" t="0" r="0" b="0"/>
-              <wp:docPr id="${docPrId}" name="Folha ${page.pageNumber} do Laudo Original"/>
-              <wp:cNvGraphicFramePr>
-                <a:graphicFrameLocks noChangeAspect="1"/>
-              </wp:cNvGraphicFramePr>
-              <a:graphic>
-                <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
-                  <pic:pic>
-                    <pic:nvPicPr>
-                      <pic:cNvPr id="${docPrId}" name="Folha ${page.pageNumber} do Laudo Original"/>
-                      <pic:cNvPicPr>
-                        <a:picLocks noChangeAspect="1"/>
-                      </pic:cNvPicPr>
-                    </pic:nvPicPr>
-                    <pic:blipFill>
-                      <a:blip r:embed="${rId}"/>
-                      <a:stretch>
-                        <a:fillRect/>
-                      </a:stretch>
-                    </pic:blipFill>
-                    <pic:spPr>
-                      <a:xfrm>
-                        <a:off x="0" y="0"/>
-                        <a:ext cx="${finalWidthEmu}" cy="${finalHeightEmu}"/>
-                      </a:xfrm>
-                      <a:prstGeom prst="rect">
-                        <a:avLst/>
-                      </a:prstGeom>
-                    </pic:spPr>
-                  </pic:pic>
-                </a:graphicData>
-              </a:graphic>
-            </wp:inline>
-          </w:drawing>
-        </w:r>
-      </w:p>
-    `
-  }
-
-  // Margin: 567 twips = ~1.0 cm (giving maximum printable area for full-page PDF scan)
-  const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-            xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
-            xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
-            xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"
-            xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-  <w:body>
-    ${docBodyContent}
-    <w:sectPr>
-      <w:pgSz w:w="11906" w:h="16838"/>
-      <w:pgMar w:top="567" w:right="567" w:bottom="567" w:left="567" w:header="0" w:footer="0" w:gutter="0"/>
-    </w:sectPr>
-  </w:body>
-</w:document>`
-
-  const serializer = new XMLSerializer()
-  zip.file('word/_rels/document.xml.rels', serializer.serializeToString(relsDoc))
-  zip.file('word/document.xml', docXml)
-
-  return zip
 }
 
 async function createDocxFromTemplate(template: ExtractedDocxContent): Promise<JSZip> {

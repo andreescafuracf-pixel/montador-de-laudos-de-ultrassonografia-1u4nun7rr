@@ -1,199 +1,9 @@
-import { ExtractedDocxContent, PdfRenderedPage } from './docxProcessor'
+import { ExtractedDocxContent } from './docxProcessor'
 import { ExamImage } from './imageUtils'
 
 import JSZip from 'jszip'
 
-/**
- * Creates synthetic high-res 2-page PDF sheet images simulating a real 2-page clinic ultrasound report
- */
-function createSyntheticPdfPages(
-  patientData: {
-    patientName: string
-    examDate: string
-    examType: string
-    doctorName: string
-    crm: string
-    gestationalAge: string
-  },
-  paragraphs: string[],
-): PdfRenderedPage[] {
-  if (typeof document === 'undefined') return []
-
-  // Page 1: Clinical Data & Biometry
-  const p1Canvas = document.createElement('canvas')
-  p1Canvas.width = 1240
-  p1Canvas.height = 1754
-  const ctx1 = p1Canvas.getContext('2d')
-
-  if (ctx1) {
-    ctx1.fillStyle = '#ffffff'
-    ctx1.fillRect(0, 0, 1240, 1754)
-
-    // Clinic Header
-    ctx1.fillStyle = '#0D7C9E'
-    ctx1.fillRect(60, 60, 1120, 6)
-
-    ctx1.fillStyle = '#0D7C9E'
-    ctx1.font = 'bold 30px sans-serif'
-    ctx1.fillText('INSTITUTO DE DIAGNÓSTICO POR IMAGEM E MEDICINA FETAL', 60, 110)
-
-    ctx1.fillStyle = '#64748b'
-    ctx1.font = '16px sans-serif'
-    ctx1.fillText('Av. Médica Especializada, 1500 • Tel: (11) 3456-7890 • São Paulo - SP', 60, 138)
-
-    ctx1.strokeStyle = '#e2e8f0'
-    ctx1.lineWidth = 1.5
-    ctx1.strokeRect(60, 160, 1120, 140)
-
-    ctx1.fillStyle = '#f8fafc'
-    ctx1.fillRect(61, 161, 1118, 32)
-    ctx1.fillStyle = '#0D7C9E'
-    ctx1.font = 'bold 16px sans-serif'
-    ctx1.fillText('DADOS DA PACIENTE E DO EXAME', 80, 183)
-
-    ctx1.fillStyle = '#1e293b'
-    ctx1.font = '15px sans-serif'
-    ctx1.fillText(`Paciente: ${patientData.patientName}`, 80, 220)
-    ctx1.fillText(`Exame: ${patientData.examType}`, 80, 250)
-    ctx1.fillText(`Idade Gestacional: ${patientData.gestationalAge}`, 80, 280)
-
-    ctx1.fillText(`Data: ${patientData.examDate}`, 760, 220)
-    ctx1.fillText(`Médico: ${patientData.doctorName}`, 760, 250)
-    ctx1.fillText(`CRM: ${patientData.crm}`, 760, 280)
-
-    // Body content (Folha 1)
-    ctx1.fillStyle = '#0D7C9E'
-    ctx1.font = 'bold 22px sans-serif'
-    ctx1.fillText('RELATÓRIO DE ULTRASSONOGRAFIA (FOLHA 1 DE 2)', 60, 350)
-
-    ctx1.fillStyle = '#334155'
-    ctx1.font = '17px sans-serif'
-    let y = 400
-    const page1Paras = paragraphs.slice(0, 11)
-    for (const p of page1Paras) {
-      const isHeader = p.startsWith('INDICAÇÃO') || p.startsWith('BIOMETRIA')
-      if (isHeader) {
-        ctx1.fillStyle = '#0D7C9E'
-        ctx1.font = 'bold 18px sans-serif'
-        y += 10
-      } else {
-        ctx1.fillStyle = '#334155'
-        ctx1.font = '17px sans-serif'
-      }
-      ctx1.fillText(p, 80, y, 1080)
-      y += 42
-    }
-
-    // Official Stamp simulation
-    ctx1.strokeStyle = '#0284c7'
-    ctx1.lineWidth = 2
-    ctx1.strokeRect(820, 1500, 340, 140)
-    ctx1.fillStyle = '#0369a1'
-    ctx1.font = 'bold 14px sans-serif'
-    ctx1.fillText('DOCUMENTO ASSINADO DIGITALMENTE', 840, 1530)
-    ctx1.font = '13px sans-serif'
-    ctx1.fillText(`Dr. Alexandre Silveira Ramos`, 840, 1560)
-    ctx1.fillText(`CRM/SP 148.920 • RQE 42.110`, 840, 1585)
-    ctx1.fillText(`Autenticidade ICP-Brasil garantida`, 840, 1610)
-
-    // Footer
-    ctx1.fillStyle = '#94a3b8'
-    ctx1.font = '13px sans-serif'
-    ctx1.fillText(
-      'Folha 1 de 2 • Laudo original emitido pelo sistema de ultrassonografia',
-      60,
-      1700,
-    )
-  }
-
-  // Page 2: Doppler & Conclusion
-  const p2Canvas = document.createElement('canvas')
-  p2Canvas.width = 1240
-  p2Canvas.height = 1754
-  const ctx2 = p2Canvas.getContext('2d')
-
-  if (ctx2) {
-    ctx2.fillStyle = '#ffffff'
-    ctx2.fillRect(0, 0, 1240, 1754)
-
-    // Clinic Header Mini
-    ctx2.fillStyle = '#0D7C9E'
-    ctx2.fillRect(60, 60, 1120, 4)
-
-    ctx2.fillStyle = '#0D7C9E'
-    ctx2.font = 'bold 22px sans-serif'
-    ctx2.fillText('INSTITUTO DE DIAGNÓSTICO POR IMAGEM - CONTINUAÇÃO (FOLHA 2 DE 2)', 60, 100)
-
-    ctx2.fillStyle = '#64748b'
-    ctx2.font = '14px sans-serif'
-    ctx2.fillText(`Paciente: ${patientData.patientName} • Data: ${patientData.examDate}`, 60, 130)
-
-    ctx2.strokeStyle = '#e2e8f0'
-    ctx2.lineWidth = 1
-    ctx2.beginPath()
-    ctx2.moveTo(60, 150)
-    ctx2.lineTo(1180, 150)
-    ctx2.stroke()
-
-    // Body content (Folha 2)
-    let y = 200
-    const page2Paras = paragraphs.slice(11)
-    for (const p of page2Paras) {
-      const isHeader = p.startsWith('ESTUDO') || p.startsWith('CONCLUSÃO')
-      if (isHeader) {
-        ctx2.fillStyle = '#0D7C9E'
-        ctx2.font = 'bold 20px sans-serif'
-        y += 20
-      } else {
-        ctx2.fillStyle = '#334155'
-        ctx2.font = '17px sans-serif'
-      }
-      ctx2.fillText(p, 80, y, 1080)
-      y += 46
-    }
-
-    // Doctor signature line
-    ctx2.strokeStyle = '#334155'
-    ctx2.lineWidth = 1.5
-    ctx2.beginPath()
-    ctx2.moveTo(420, 1300)
-    ctx2.lineTo(820, 1300)
-    ctx2.stroke()
-
-    ctx2.fillStyle = '#1e293b'
-    ctx2.font = 'bold 16px sans-serif'
-    ctx2.textAlign = 'center'
-    ctx2.fillText(patientData.doctorName, 620, 1330)
-    ctx2.font = '14px sans-serif'
-    ctx2.fillStyle = '#64748b'
-    ctx2.fillText(`Especialista em Medicina Fetal • ${patientData.crm}`, 620, 1355)
-    ctx2.textAlign = 'left'
-
-    // Footer
-    ctx2.fillStyle = '#94a3b8'
-    ctx2.font = '13px sans-serif'
-    ctx2.fillText('Folha 2 de 2 • Final do Laudo Clínico', 60, 1700)
-  }
-
-  return [
-    {
-      pageNumber: 1,
-      dataUrl: p1Canvas.toDataURL('image/jpeg', 0.95),
-      width: 1240,
-      height: 1754,
-      aspectRatio: 1240 / 1754,
-    },
-    {
-      pageNumber: 2,
-      dataUrl: p2Canvas.toDataURL('image/jpeg', 0.95),
-      width: 1240,
-      height: 1754,
-      aspectRatio: 1240 / 1754,
-    },
-  ]
-}
-
-export async function createDemoReportAndImages(isPdf = false): Promise<{
+export async function createDemoReportAndImages(): Promise<{
   report: ExtractedDocxContent
   images: ExamImage[]
 }> {
@@ -239,12 +49,8 @@ export async function createDemoReportAndImages(isPdf = false): Promise<{
     })
     .join('')
 
-  // Build a synthetic valid DOCX ArrayBuffer if Word mode, or omit it if PDF mode
-  const demoDocxArrayBuffer = isPdf
-    ? undefined
-    : await createDemoDocxArrayBuffer(paragraphs, patientData)
-
-  const pdfPages = isPdf ? createSyntheticPdfPages(patientData, paragraphs) : undefined
+  // Build a synthetic valid DOCX ArrayBuffer
+  const demoDocxArrayBuffer = await createDemoDocxArrayBuffer(paragraphs, patientData)
 
   const report: ExtractedDocxContent = {
     rawText: paragraphs.join('\n'),
@@ -252,16 +58,11 @@ export async function createDemoReportAndImages(isPdf = false): Promise<{
     paragraphs,
     tables: [],
     patientData,
-    originalFileName: isPdf
-      ? 'Laudo_Obstetrico_2_Folhas.pdf'
-      : 'Modelo_Laudo_Obstetrico_Padrao.docx',
+    originalFileName: 'Modelo_Laudo_Obstetrico_Padrao.docx',
     originalFileArrayBuffer: demoDocxArrayBuffer,
-    hasHeader: !isPdf,
-    hasFooter: !isPdf,
-    isPdfSource: isPdf,
-    pdfPages,
+    hasHeader: true,
+    hasFooter: true,
   }
-
   // Generate synthetic ultrasound exam images using HTML Canvas (clean SVG ultrasound aesthetic)
   const images: ExamImage[] = []
 

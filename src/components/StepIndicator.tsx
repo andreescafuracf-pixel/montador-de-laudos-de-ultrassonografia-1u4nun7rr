@@ -19,7 +19,7 @@ export const steps: StepItem[] = [
   {
     number: 1,
     title: 'Laudo Clínico',
-    subtitle: 'Word (.docx) ou PDF',
+    subtitle: 'Word (.docx, .doc)',
     icon: <FileText className="w-5 h-5" />,
   },
   {

@@ -48,16 +48,7 @@ export function useDocumentGenerator() {
         const docxFileName = `${baseName}.docx`
 
         // Generate DOCX with full fidelity (all original XML formatting, headers, footers and photos)
-        const isPdf =
-          template.isPdfSource ||
-          (template.originalFileName && template.originalFileName.toLowerCase().endsWith('.pdf')) ||
-          (template.pdfPages && template.pdfPages.length > 0)
-
-        setProgressStage(
-          isPdf
-            ? `Montando Word: inserindo ${template.pdfPages?.length || 'as'} folhas do PDF original e diagramando fotos...`
-            : 'Gerando documento Word com layout original e diagramando fotos...',
-        )
+        setProgressStage('Gerando documento Word com layout original e diagramando fotos...')
         await new Promise((r) => setTimeout(r, 150))
         const docxBlob = await generateDocxDocument(template, images)
         const docxUrl = URL.createObjectURL(docxBlob)

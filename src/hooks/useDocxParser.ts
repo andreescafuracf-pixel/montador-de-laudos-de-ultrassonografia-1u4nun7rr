@@ -1,6 +1,5 @@
 import { useState, useCallback } from 'react'
 import { parseDocxFile, ExtractedDocxContent } from '@/utils/docxProcessor'
-import { parsePdfFile } from '@/utils/pdfProcessor'
 import { useToast } from '@/hooks/use-toast'
 
 export function useDocxParser() {
@@ -23,14 +22,27 @@ export function useDocxParser() {
         fileNameLower.endsWith('.pdf') ||
         fileType === 'application/pdf' ||
         fileType === 'application/x-pdf'
+
+      if (isPdf) {
+        const errorDesc =
+          'O envio em PDF não é suportado para evitar falhas no laudo médico. Por favor, envie o laudo em formato Word (.docx ou .doc).'
+        setError(errorDesc)
+        toast({
+          title: 'Envie o laudo em Word (.docx)',
+          description: errorDesc,
+          variant: 'destructive',
+        })
+        return null
+      }
+
       const isDocx =
         fileNameLower.endsWith('.docx') ||
         fileType.includes('wordprocessingml') ||
         fileType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
       const isDoc = fileNameLower.endsWith('.doc') || fileType === 'application/msword'
 
-      if (!isDocx && !isDoc && !isPdf) {
-        const errorDesc = `Arquivo "${file.name}" não é suportado. Por favor, selecione um laudo em .docx, .doc ou .pdf.`
+      if (!isDocx && !isDoc) {
+        const errorDesc = `Arquivo "${file.name}" não é suportado. Por favor, selecione um laudo em formato Word (.docx ou .doc).`
         setError(errorDesc)
         toast({
           title: 'Formato não suportado',
@@ -40,9 +52,9 @@ export function useDocxParser() {
         return null
       }
 
-      if (isDoc && !isDocx && !isPdf) {
+      if (isDoc && !isDocx) {
         toast({
-          title: 'Formato .doc legado detectado',
+          title: 'Formato .doc detectado',
           description: 'Para melhor fidelidade visual, recomendamos salvar como .docx no Word.',
           variant: 'default',
         })
@@ -50,36 +62,13 @@ export function useDocxParser() {
 
       setIsLoading(true)
       setError(null)
-      setLoadingMessage(isPdf ? 'Lendo PDF do laudo...' : 'Processando arquivo Word...')
+      setLoadingMessage('Processando arquivo Word...')
 
       try {
-        let result: ExtractedDocxContent
-
-        if (isPdf) {
-          // Enforce a strict 30s timeout safety net on parsing PDF so it can NEVER get permanently stuck
-          console.info(
-            `[useDocxParser] Iniciando extração do laudo PDF: ${file.name} (${file.size} bytes)`,
-          )
-          const parsePromise = parsePdfFile(file)
-          const timeoutPromise = new Promise<never>((_, reject) =>
-            setTimeout(
-              () =>
-                reject(
-                  new Error(
-                    'Tempo de processamento esgotado (30s) ao ler o PDF. O arquivo pode estar corrompido ou protegido.',
-                  ),
-                ),
-              30000,
-            ),
-          )
-
-          result = await Promise.race([parsePromise, timeoutPromise])
-        } else {
-          console.info(
-            `[useDocxParser] Iniciando extração do laudo Word: ${file.name} (${file.size} bytes)`,
-          )
-          result = await parseDocxFile(file)
-        }
+        console.info(
+          `[useDocxParser] Iniciando extração do laudo Word: ${file.name} (${file.size} bytes)`,
+        )
+        const result = await parseDocxFile(file)
 
         if (!result) {
           throw new Error('Não foi possível obter dados a partir do arquivo fornecido.')
@@ -87,42 +76,26 @@ export function useDocxParser() {
 
         setReport(result)
         toast({
-          title: isPdf
-            ? 'Laudo em PDF processado com sucesso!'
-            : 'Laudo Word carregado com sucesso!',
+          title: 'Laudo Word carregado com sucesso!',
           description: `Arquivo: ${file.name} (${result.paragraphs.length} parágrafos identificados)`,
         })
         return result
       } catch (err: any) {
-        // Detailed console diagnostics with full error object and stack trace
-        console.error('[useDocxParser] Falha detalhada ao processar arquivo:', {
+        console.error('[useDocxParser] Falha detalhada ao processar arquivo Word:', {
           fileName: file?.name,
           fileSize: file?.size,
           fileType: file?.type,
-          isPdf,
           errorObject: err,
           errorMessage: err?.message,
           errorStack: err?.stack,
         })
 
-        const rawMsg = err?.message || ''
-        let friendlyMsg = rawMsg
-
-        if (isPdf) {
-          friendlyMsg =
-            rawMsg.includes('Não foi possível') ||
-            rawMsg.includes('Tempo de processamento') ||
-            rawMsg.includes('Falha na leitura')
-              ? rawMsg
-              : `Não foi possível processar o arquivo PDF (${rawMsg || 'Falha de leitura'}). Verifique o arquivo e tente novamente.`
-        } else {
-          friendlyMsg =
-            'O arquivo Word não pôde ser lido. Verifique se o arquivo é válido e tente novamente.'
-        }
+        const friendlyMsg =
+          'O arquivo Word não pôde ser lido. Verifique se o arquivo é um documento Word válido (.docx) e tente novamente.'
 
         setError(friendlyMsg)
         toast({
-          title: 'Erro ao processar laudo',
+          title: 'Erro ao processar laudo Word',
           description: friendlyMsg,
           variant: 'destructive',
         })

@@ -14,7 +14,6 @@ import {
   Ruler,
   AlertTriangle,
   Layers,
-  Sparkles,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -48,14 +47,7 @@ export function DocumentPreview({ report, images }: DocumentPreviewProps) {
     imagePages.push(currentPageImages)
   }
 
-  const isPdf = Boolean(
-    report.isPdfSource ||
-    (report.pdfPages && report.pdfPages.length > 0) ||
-    report.originalFileName.toLowerCase().endsWith('.pdf'),
-  )
-
-  const pdfPagesList = report.pdfPages || []
-  const reportPagesCount = isPdf && pdfPagesList.length > 0 ? pdfPagesList.length : 1
+  const reportPagesCount = 1
   const totalPages = reportPagesCount + imagePages.length
   const biometryImage = images.find((i) => i.isBiometry)
 
@@ -94,8 +86,7 @@ export function DocumentPreview({ report, images }: DocumentPreviewProps) {
           <div>
             <p className="text-xs text-gray-400 font-medium">Estrutura do Documento</p>
             <p className="text-sm font-bold text-gray-900">
-              {reportPagesCount} {reportPagesCount === 1 ? 'folha' : 'folhas'} de laudo +{' '}
-              {images.length} fotos ({totalPages} págs.)
+              1 laudo clínico + {images.length} fotos ({totalPages} págs.)
             </p>
           </div>
         </div>
@@ -112,17 +103,6 @@ export function DocumentPreview({ report, images }: DocumentPreviewProps) {
           </div>
         </div>
       </div>
-
-      {isPdf && (
-        <div className="flex items-center gap-3 p-3.5 bg-emerald-50 border border-emerald-300 rounded-xl text-xs text-emerald-900">
-          <Sparkles className="w-5 h-5 text-emerald-600 shrink-0" />
-          <div>
-            <strong>Preservação visual 100% ativa:</strong> O documento Word gerado conterá as{' '}
-            <strong>{reportPagesCount} folhas originais do PDF</strong> reproduzidas exatamente como
-            estão no início, seguidas das páginas de fotos do exame.
-          </div>
-        </div>
-      )}
 
       {!biometryImage && images.length > 0 && (
         <div className="flex items-center gap-3 p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800">
@@ -169,15 +149,11 @@ export function DocumentPreview({ report, images }: DocumentPreviewProps) {
                 </div>
                 <div className="truncate">
                   <p className="text-xs font-semibold truncate">
-                    {isReportPage
-                      ? `Pág. ${pageNum}: Laudo${reportPagesCount > 1 ? ` (${pageNum}/${reportPagesCount})` : ''}`
-                      : `Pág. ${pageNum}: Fotos`}
+                    {isReportPage ? `Pág. ${pageNum}: Laudo Clínico` : `Pág. ${pageNum}: Fotos`}
                   </p>
                   <p className="text-[10px] text-gray-400">
                     {isReportPage
-                      ? isPdf
-                        ? 'Folha original'
-                        : 'Texto médico'
+                      ? 'Texto médico'
                       : `${imagePages[imagePageIndex]?.length || 0} fotos`}
                   </p>
                 </div>
@@ -235,66 +211,46 @@ export function DocumentPreview({ report, images }: DocumentPreviewProps) {
                 </div>
               </div>
 
-              {/* REPORT PAGES CONTENT (PDF OR DOCX TEXT) */}
+              {/* REPORT PAGES CONTENT (DOCX TEXT) */}
               {currentPage <= reportPagesCount && (
                 <div className="space-y-4">
-                  {isPdf && pdfPagesList[currentPage - 1] ? (
-                    <div className="flex flex-col items-center">
-                      <div className="w-full flex items-center justify-between mb-2">
-                        <span className="text-xs font-bold text-[#0D7C9E] bg-[#E1F0F5] px-2.5 py-1 rounded-md">
-                          Folha {currentPage} de {reportPagesCount} do PDF Original
-                        </span>
-                        <span className="text-[11px] text-gray-400">Layout 100% preservado</span>
-                      </div>
-                      <div className="w-full border border-gray-200 rounded-lg overflow-hidden shadow-xs bg-gray-50 flex items-center justify-center">
-                        <img
-                          src={pdfPagesList[currentPage - 1].dataUrl}
-                          alt={`Folha ${currentPage} do laudo`}
-                          className="w-full h-auto object-contain"
-                        />
-                      </div>
+                  {/* Patient mini box */}
+                  <div className="bg-gray-50 rounded-lg p-3 border border-gray-200 text-xs text-gray-700 grid grid-cols-2 gap-2">
+                    <div>
+                      <span className="font-bold text-gray-900">Paciente: </span>
+                      {report.patientData.patientName || '—'}
                     </div>
-                  ) : (
-                    <>
-                      {/* Patient mini box */}
-                      <div className="bg-gray-50 rounded-lg p-3 border border-gray-200 text-xs text-gray-700 grid grid-cols-2 gap-2">
-                        <div>
-                          <span className="font-bold text-gray-900">Paciente: </span>
-                          {report.patientData.patientName || '—'}
-                        </div>
-                        <div>
-                          <span className="font-bold text-gray-900">Data: </span>
-                          {report.patientData.examDate || '—'}
-                        </div>
-                        <div>
-                          <span className="font-bold text-gray-900">Exame: </span>
-                          {report.patientData.examType || '—'}
-                        </div>
-                        <div>
-                          <span className="font-bold text-gray-900">Médico: </span>
-                          {report.patientData.doctorName || '—'}{' '}
-                          {report.patientData.crm ? `(${report.patientData.crm})` : ''}
-                        </div>
-                      </div>
+                    <div>
+                      <span className="font-bold text-gray-900">Data: </span>
+                      {report.patientData.examDate || '—'}
+                    </div>
+                    <div>
+                      <span className="font-bold text-gray-900">Exame: </span>
+                      {report.patientData.examType || '—'}
+                    </div>
+                    <div>
+                      <span className="font-bold text-gray-900">Médico: </span>
+                      {report.patientData.doctorName || '—'}{' '}
+                      {report.patientData.crm ? `(${report.patientData.crm})` : ''}
+                    </div>
+                  </div>
 
-                      <h3 className="text-center text-sm font-bold text-[#0D7C9E] my-4 uppercase tracking-wider">
-                        Laudo do Exame
-                      </h3>
+                  <h3 className="text-center text-sm font-bold text-[#0D7C9E] my-4 uppercase tracking-wider">
+                    Laudo do Exame
+                  </h3>
 
-                      {/* Render paragraphs or HTML */}
-                      <div className="space-y-2 text-xs text-gray-800 leading-relaxed max-h-[500px] overflow-y-auto pr-2">
-                        {report.paragraphs.length > 0 ? (
-                          report.paragraphs.map((para, i) => (
-                            <p key={i} className="my-1">
-                              {para}
-                            </p>
-                          ))
-                        ) : (
-                          <div dangerouslySetInnerHTML={{ __html: report.htmlContent }} />
-                        )}
-                      </div>
-                    </>
-                  )}
+                  {/* Render paragraphs or HTML */}
+                  <div className="space-y-2 text-xs text-gray-800 leading-relaxed max-h-[500px] overflow-y-auto pr-2">
+                    {report.paragraphs.length > 0 ? (
+                      report.paragraphs.map((para, i) => (
+                        <p key={i} className="my-1">
+                          {para}
+                        </p>
+                      ))
+                    ) : (
+                      <div dangerouslySetInnerHTML={{ __html: report.htmlContent }} />
+                    )}
+                  </div>
                 </div>
               )}
 

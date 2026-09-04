@@ -86,20 +86,17 @@ export default function Index() {
     }
   }
 
-  const handleLoadDemo = async (isPdfDemo = false) => {
+  const handleLoadDemo = async () => {
     setIsLoadingDemo(true)
     try {
-      const demo = await createDemoReportAndImages(isPdfDemo)
+      const demo = await createDemoReportAndImages()
       setReport(demo.report)
       setImages(demo.images)
       goToStep(3)
       toast({
-        title: isPdfDemo
-          ? 'Modo Demonstração (Laudo PDF de 2 Folhas) Carregado!'
-          : 'Modo Demonstração (Laudo em Word) Carregado!',
-        description: isPdfDemo
-          ? 'Laudo em PDF de 2 folhas com layout 100% preservado + 6 fotos do exame.'
-          : 'Laudo de exemplo com 6 imagens do ultrassom (incluindo biometria) pronto para testes.',
+        title: 'Modo Demonstração (Laudo Word) Carregado!',
+        description:
+          'Laudo de exemplo com 6 imagens do ultrassom (incluindo biometria) pronto para testes.',
       })
     } catch (err) {
       console.error(err)
@@ -161,7 +158,7 @@ export default function Index() {
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => handleLoadDemo(false)}
+              onClick={handleLoadDemo}
               disabled={isLoadingDemo || isGenerating}
               className="h-8 text-xs font-semibold text-[#0D7C9E] border-[#0D7C9E]/30 hover:bg-[#E1F0F5] rounded-lg gap-1.5"
             >
@@ -170,23 +167,7 @@ export default function Index() {
               ) : (
                 <Sparkles className="w-3.5 h-3.5 text-amber-500" />
               )}
-              Demo (Word)
-            </Button>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => handleLoadDemo(true)}
-              disabled={isLoadingDemo || isGenerating}
-              className="h-8 text-xs font-semibold text-[#0D7C9E] border-[#0D7C9E]/30 hover:bg-[#E1F0F5] rounded-lg gap-1.5"
-            >
-              {isLoadingDemo ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Sparkles className="w-3.5 h-3.5 text-red-500" />
-              )}
-              Demo (PDF)
+              Carregar Laudo Demo (Word)
             </Button>
 
             {(report || images.length > 0) && (
@@ -206,7 +187,7 @@ export default function Index() {
         </div>
 
         {/* ========================================================= */}
-        {/* ETAPA 1: UPLOAD DO LAUDO (WORD OU PDF)                   */}
+        {/* ETAPA 1: UPLOAD DO LAUDO (WORD .DOCX / .DOC)             */}
         {/* ========================================================= */}
         {currentStep === 1 && (
           <div className="space-y-6 animate-fade-in">
@@ -215,8 +196,8 @@ export default function Index() {
                 Importação do Laudo
               </h2>
               <p className="text-sm text-gray-500 leading-relaxed">
-                Envie o arquivo do laudo clínico em Word (.docx, .doc) ou PDF (.pdf). O sistema
-                extrairá os dados da paciente e estruturará o documento final em Word com fotos.
+                Envie o arquivo do laudo clínico em Word (.docx ou .doc). O sistema extrairá os
+                dados da paciente e estruturará o documento final em Word com fotos.
               </p>
             </div>
 
@@ -224,8 +205,8 @@ export default function Index() {
               <div className="space-y-3">
                 <DropZone
                   title="📄 ARRASTE O LAUDO AQUI"
-                  subtitle="Formatos aceitos: .DOCX · .DOC · .PDF (Processamento local)"
-                  accept=".docx,.doc,.pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,application/pdf"
+                  subtitle="Formatos aceitos: .DOCX · .DOC (Processamento local)"
+                  accept=".docx,.doc,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword"
                   icon="doc"
                   badge="Etapa 1 de 4"
                   onFilesSelected={handleDocxUploaded}
@@ -234,7 +215,7 @@ export default function Index() {
                 {isParsingDocx && (
                   <div className="flex items-center justify-center gap-2 p-3 bg-[#E1F0F5]/60 border border-[#0D7C9E]/30 rounded-xl text-xs text-[#0D7C9E] font-medium animate-pulse">
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>{parsingDocxMessage || 'Lendo arquivo do laudo...'}</span>
+                    <span>{parsingDocxMessage || 'Lendo arquivo Word do laudo...'}</span>
                   </div>
                 )}
               </div>
@@ -249,18 +230,8 @@ export default function Index() {
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-xs font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded uppercase">
-                          {report.originalFileName.toLowerCase().endsWith('.pdf')
-                            ? 'Laudo PDF Carregado'
-                            : 'Laudo Word Carregado'}
+                          Laudo Word Carregado
                         </span>
-                        {report.originalFileName.toLowerCase().endsWith('.pdf') && (
-                          <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-300 px-2 py-0.5 rounded-full">
-                            {report.pdfPages?.length || 1}{' '}
-                            {report.pdfPages?.length === 1
-                              ? 'folha original preservada'
-                              : 'folhas originais preservadas'}
-                          </span>
-                        )}
                         <span className="text-xs text-gray-500">
                           {report.paragraphs.length} parágrafos lidos
                         </span>
