@@ -12,15 +12,29 @@ export function useDocxParser() {
 
   const parseFile = useCallback(
     async (file: File): Promise<ExtractedDocxContent | null> => {
-      const fileNameLower = file.name.toLowerCase()
-      const isPdf = fileNameLower.endsWith('.pdf') || file.type === 'application/pdf'
-      const isDocx = fileNameLower.endsWith('.docx') || file.type.includes('wordprocessingml')
-      const isDoc = fileNameLower.endsWith('.doc') || file.type === 'application/msword'
+      if (!file) {
+        return null
+      }
+
+      const fileNameLower = (file.name || '').toLowerCase()
+      const fileType = (file.type || '').toLowerCase()
+
+      const isPdf =
+        fileNameLower.endsWith('.pdf') ||
+        fileType === 'application/pdf' ||
+        fileType === 'application/x-pdf'
+      const isDocx =
+        fileNameLower.endsWith('.docx') ||
+        fileType.includes('wordprocessingml') ||
+        fileType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+      const isDoc = fileNameLower.endsWith('.doc') || fileType === 'application/msword'
 
       if (!isDocx && !isDoc && !isPdf) {
+        const errorDesc = `Arquivo "${file.name}" não é suportado. Por favor, selecione um laudo em .docx, .doc ou .pdf.`
+        setError(errorDesc)
         toast({
           title: 'Formato não suportado',
-          description: 'Por favor, selecione um arquivo de laudo (.docx, .doc ou .pdf).',
+          description: errorDesc,
           variant: 'destructive',
         })
         return null
@@ -41,24 +55,42 @@ export function useDocxParser() {
       try {
         let result: ExtractedDocxContent
         if (isPdf) {
+          // Provide immediate console log for diagnostic tracking
+          console.info(
+            `[useDocxParser] Iniciando extração do laudo PDF: ${file.name} (${file.size} bytes)`,
+          )
           result = await parsePdfFile(file)
         } else {
+          console.info(
+            `[useDocxParser] Iniciando extração do laudo Word: ${file.name} (${file.size} bytes)`,
+          )
           result = await parseDocxFile(file)
+        }
+
+        if (!result) {
+          throw new Error('Não foi possível obter dados a partir do arquivo fornecido.')
         }
 
         setReport(result)
         toast({
-          title: isPdf ? 'Laudo em PDF carregado com sucesso!' : 'Laudo carregado com sucesso!',
+          title: isPdf
+            ? 'Laudo em PDF carregado com sucesso!'
+            : 'Laudo Word carregado com sucesso!',
           description: `Arquivo: ${file.name} (${result.paragraphs.length} parágrafos identificados)`,
         })
         return result
       } catch (err: any) {
         console.error('Erro ao ler laudo:', err)
-        const errMsg =
-          err.message ||
-          (isPdf
-            ? 'O arquivo PDF não pôde ser lido. Verifique se o arquivo não está corrompido ou protegido.'
-            : 'O arquivo Word não pôde ser lido. Verifique se o arquivo é válido.')
+        let errMsg = err?.message || ''
+        if (
+          !errMsg ||
+          errMsg.toLowerCase().includes('failed to fetch') ||
+          errMsg.toLowerCase().includes('worker')
+        ) {
+          errMsg = isPdf
+            ? 'Não foi possível carregar o leitor de PDF no navegador. Verifique o arquivo e tente novamente.'
+            : 'O arquivo Word não pôde ser lido. Verifique se o arquivo é válido.'
+        }
         setError(errMsg)
         toast({
           title: 'Erro ao processar laudo',

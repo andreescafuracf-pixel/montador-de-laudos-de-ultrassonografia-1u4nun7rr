@@ -2,10 +2,42 @@ import * as pdfjsLib from 'pdfjs-dist'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { ExtractedDocxContent, extractPatientDataFromText } from './docxProcessor'
 
-// Configure worker URL locally with Vite asset handling (100% local, no external requests)
-if (typeof window !== 'undefined' && pdfjsLib.GlobalWorkerOptions) {
-  pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
+/**
+ * Configure worker URL safely for both local dev and production builds.
+ * Vite resolves ?url as the bundled static asset path or base64 data-url.
+ * As a fallback for environments where relative worker URLs may not resolve,
+ * we also configure a robust absolute URL resolver and handle fake worker fallback.
+ */
+function ensureWorkerConfigured() {
+  if (typeof window === 'undefined' || !pdfjsLib.GlobalWorkerOptions) {
+    return
+  }
+
+  if (!pdfjsLib.GlobalWorkerOptions.workerSrc) {
+    try {
+      // If pdfWorkerUrl is already a full URL or blob/data URL, use it directly.
+      // Otherwise convert to an absolute URL based on window.location.href.
+      if (
+        pdfWorkerUrl.startsWith('http://') ||
+        pdfWorkerUrl.startsWith('https://') ||
+        pdfWorkerUrl.startsWith('data:') ||
+        pdfWorkerUrl.startsWith('blob:')
+      ) {
+        pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
+      } else {
+        pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
+          pdfWorkerUrl,
+          window.location.href,
+        ).toString()
+      }
+    } catch {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
+    }
+  }
 }
+
+// Initial setup
+ensureWorkerConfigured()
 
 interface TextItemWithLayout {
   str: string
@@ -21,7 +53,13 @@ interface TextItemWithLayout {
  * all downstream steps (preview, editing, Word generation) work identically.
  */
 export async function parsePdfFile(file: File): Promise<ExtractedDocxContent> {
+  ensureWorkerConfigured()
+
   const arrayBuffer = await file.arrayBuffer()
+  if (!arrayBuffer || arrayBuffer.byteLength === 0) {
+    throw new Error('O arquivo PDF selecionado está vazio (0 bytes).')
+  }
+
   const loadingTask = pdfjsLib.getDocument({
     data: new Uint8Array(arrayBuffer),
     useSystemFonts: true,

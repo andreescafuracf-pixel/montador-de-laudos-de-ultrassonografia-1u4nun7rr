@@ -69,8 +69,9 @@ export default function Index() {
   }
 
   const handleDocxUploaded = async (files: FileList | File[]) => {
-    if (files.length === 0) return
-    const result = await parseFile(files[0])
+    if (!files || files.length === 0) return
+    const file = files[0]
+    const result = await parseFile(file)
     if (result) {
       goToStep(2)
     }
@@ -236,17 +237,22 @@ export default function Index() {
                       <FileCheck className="w-6 h-6" />
                     </div>
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="text-xs font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded uppercase">
                           {report.originalFileName.toLowerCase().endsWith('.pdf')
                             ? 'Laudo PDF Carregado'
                             : 'Laudo Word Carregado'}
                         </span>
+                        {report.originalFileName.toLowerCase().endsWith('.pdf') && (
+                          <span className="text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-full">
+                            Extraído do PDF
+                          </span>
+                        )}
                         <span className="text-xs text-gray-500">
                           {report.paragraphs.length} parágrafos identificados
                         </span>
                       </div>
-                      <h4 className="text-base font-bold text-gray-900 mt-0.5">
+                      <h4 className="text-base font-bold text-gray-900 mt-1 break-all">
                         {report.originalFileName}
                       </h4>
                     </div>
