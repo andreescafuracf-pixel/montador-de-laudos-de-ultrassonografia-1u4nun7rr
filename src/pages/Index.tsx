@@ -71,9 +71,18 @@ export default function Index() {
   const handleDocxUploaded = async (files: FileList | File[]) => {
     if (!files || files.length === 0) return
     const file = files[0]
-    const result = await parseFile(file)
-    if (result) {
-      goToStep(2)
+    try {
+      const result = await parseFile(file)
+      if (result) {
+        goToStep(2)
+      }
+    } catch (unhandledErr) {
+      console.error('[Index] Erro não tratado em handleDocxUploaded:', unhandledErr)
+      toast({
+        title: 'Erro ao carregar arquivo',
+        description: 'Ocorreu uma falha inesperada ao tentar ler o laudo. Tente novamente.',
+        variant: 'destructive',
+      })
     }
   }
 

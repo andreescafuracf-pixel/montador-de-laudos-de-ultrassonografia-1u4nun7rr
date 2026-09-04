@@ -1,20 +1,23 @@
 import * as pdfjsLib from 'pdfjs-dist'
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { ExtractedDocxContent, extractPatientDataFromText } from './docxProcessor'
-
-// Resolve worker URL via Vite native URL asset resolution (works both in dev and prod)
-let resolvedLocalWorkerUrl = ''
-try {
-  resolvedLocalWorkerUrl = new URL(
-    'pdfjs-dist/build/pdf.worker.min.mjs',
-    import.meta.url,
-  ).toString()
-} catch (err) {
-  console.warn('[pdfProcessor] Falha ao resolver URL do worker local via new URL:', err)
-}
 
 const PDFJS_VERSION = pdfjsLib.version || '4.10.38'
 const CDN_WORKER_FALLBACK_URL = `https://unpkg.com/pdfjs-dist@${PDFJS_VERSION}/build/pdf.worker.min.mjs`
 const CDN_FALLBACK_CDNJSD = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${PDFJS_VERSION}/pdf.worker.min.mjs`
+
+// Resolve best local worker URL
+let resolvedLocalWorkerUrl = pdfWorkerUrl || ''
+if (!resolvedLocalWorkerUrl && typeof window !== 'undefined') {
+  try {
+    resolvedLocalWorkerUrl = new URL(
+      'pdfjs-dist/build/pdf.worker.min.mjs',
+      import.meta.url,
+    ).toString()
+  } catch (err) {
+    console.warn('[pdfProcessor] Falha ao resolver URL do worker local via new URL:', err)
+  }
+}
 
 /**
  * Configure worker URL safely for both local dev and production builds.
@@ -24,12 +27,11 @@ export function configurePdfWorker(): void {
     return
   }
 
-  if (!pdfjsLib.GlobalWorkerOptions.workerSrc) {
-    pdfjsLib.GlobalWorkerOptions.workerSrc = resolvedLocalWorkerUrl || CDN_WORKER_FALLBACK_URL
-    console.info(
-      '[pdfProcessor] PDF.js workerSrc inicial configurado para:',
-      pdfjsLib.GlobalWorkerOptions.workerSrc,
-    )
+  const targetUrl = resolvedLocalWorkerUrl || CDN_WORKER_FALLBACK_URL
+  if (pdfjsLib.GlobalWorkerOptions.workerSrc !== targetUrl) {
+    pdfjsLib.GlobalWorkerOptions.workerPort = null as any
+    pdfjsLib.GlobalWorkerOptions.workerSrc = targetUrl
+    console.info('[pdfProcessor] PDF.js workerSrc configurado para:', targetUrl)
   }
 }
 
@@ -45,16 +47,41 @@ interface TextItemWithLayout {
 }
 
 /**
- * Attempts to load the PDF document using pdfjs-dist through progressive fallback stages:
- * 1. Bundled worker URL (resolved via new URL('...', import.meta.url))
- * 2. Dedicated Web Worker instance (using Worker constructor with blob or worker URL)
- * 3. CDN worker fallback (unpkg / cdnjs)
- * 4. Fake worker / in-main-thread execution
+ * Helper to wrap any promise with a strict timeout and cleanup
+ */
+function withTimeout<T>(promise: Promise<T>, ms: number, timeoutMsg: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(timeoutMsg))
+    }, ms)
+  })
+
+  return Promise.race([
+    promise.then((res) => {
+      if (timer) clearTimeout(timer)
+      return res
+    }),
+    timeoutPromise,
+  ]).finally(() => {
+    if (timer) clearTimeout(timer)
+  })
+}
+
+/**
+ * Attempts to load the PDF document using pdfjs-dist through progressive fallback stages.
+ * Each stage has a strict timeout (e.g. 5 seconds for worker attempts, 10s total)
+ * to ensure we never hang indefinitely on pending network or worker message issues.
  */
 async function loadPdfWithPdfJs(uint8Array: Uint8Array): Promise<pdfjsLib.PDFDocumentProxy> {
-  const attempts: Array<{ name: string; setup: () => Promise<void> | void }> = [
+  const attempts: Array<{
+    name: string
+    timeoutMs: number
+    setup: () => void
+  }> = [
     {
       name: 'Worker local (bundled URL)',
+      timeoutMs: 5000,
       setup: () => {
         if (pdfjsLib.GlobalWorkerOptions) {
           pdfjsLib.GlobalWorkerOptions.workerPort = null as any
@@ -63,22 +90,8 @@ async function loadPdfWithPdfJs(uint8Array: Uint8Array): Promise<pdfjsLib.PDFDoc
       },
     },
     {
-      name: 'Worker dedicado via Worker constructor',
-      setup: () => {
-        if (typeof Worker !== 'undefined' && resolvedLocalWorkerUrl) {
-          try {
-            const worker = new Worker(resolvedLocalWorkerUrl, { type: 'module' })
-            if (pdfjsLib.GlobalWorkerOptions) {
-              pdfjsLib.GlobalWorkerOptions.workerPort = worker
-            }
-          } catch (e) {
-            console.warn('[pdfProcessor] Não foi possível instanciar Worker dedicado:', e)
-          }
-        }
-      },
-    },
-    {
       name: 'Worker CDN (unpkg)',
+      timeoutMs: 5000,
       setup: () => {
         if (pdfjsLib.GlobalWorkerOptions) {
           pdfjsLib.GlobalWorkerOptions.workerPort = null as any
@@ -88,6 +101,7 @@ async function loadPdfWithPdfJs(uint8Array: Uint8Array): Promise<pdfjsLib.PDFDoc
     },
     {
       name: 'Worker CDN (cdnjs)',
+      timeoutMs: 5000,
       setup: () => {
         if (pdfjsLib.GlobalWorkerOptions) {
           pdfjsLib.GlobalWorkerOptions.workerPort = null as any
@@ -96,7 +110,8 @@ async function loadPdfWithPdfJs(uint8Array: Uint8Array): Promise<pdfjsLib.PDFDoc
       },
     },
     {
-      name: 'Modo sem worker (fake worker / main thread)',
+      name: 'Modo sem worker (main thread / fake worker)',
+      timeoutMs: 6000,
       setup: () => {
         if (pdfjsLib.GlobalWorkerOptions) {
           pdfjsLib.GlobalWorkerOptions.workerPort = null as any
@@ -109,11 +124,12 @@ async function loadPdfWithPdfJs(uint8Array: Uint8Array): Promise<pdfjsLib.PDFDoc
   let lastError: any = null
 
   for (const attempt of attempts) {
+    let loadingTask: any = null
     try {
       console.info(`[pdfProcessor] Tentando carregar PDF via: ${attempt.name}`)
-      await attempt.setup()
+      attempt.setup()
 
-      const loadingTask = pdfjsLib.getDocument({
+      loadingTask = pdfjsLib.getDocument({
         data: uint8Array.slice(),
         useSystemFonts: true,
         isEvalSupported: false,
@@ -121,16 +137,28 @@ async function loadPdfWithPdfJs(uint8Array: Uint8Array): Promise<pdfjsLib.PDFDoc
         disableStream: true,
       })
 
-      const pdf = await loadingTask.promise
+      const pdf = await withTimeout<pdfjsLib.PDFDocumentProxy>(
+        loadingTask.promise as Promise<pdfjsLib.PDFDocumentProxy>,
+        attempt.timeoutMs,
+        `Timeout ao carregar PDF via ${attempt.name} (${attempt.timeoutMs}ms)`,
+      )
+
       console.info(`[pdfProcessor] PDF carregado com sucesso via: ${attempt.name}`)
       return pdf
     } catch (err: any) {
       lastError = err
       console.warn(`[pdfProcessor] Falha na estratégia "${attempt.name}":`, err?.message || err)
+      if (loadingTask && typeof loadingTask.destroy === 'function') {
+        try {
+          await loadingTask.destroy()
+        } catch {
+          // ignore destroy errors
+        }
+      }
     }
   }
 
-  throw lastError || new Error('Falha ao inicializar pdfjs-dist')
+  throw lastError || new Error('Falha ao inicializar pdfjs-dist em todas as estratégias.')
 }
 
 /**
@@ -264,112 +292,129 @@ export async function parsePdfFile(file: File): Promise<ExtractedDocxContent> {
   let numPages = 1
   let usedFallback = false
 
+  // Wrap the entire pdfjs extraction process in a protective 30-second boundary
   try {
-    const pdf = await loadPdfWithPdfJs(uint8Array)
-    numPages = pdf.numPages
+    await withTimeout(
+      (async () => {
+        const pdf = await loadPdfWithPdfJs(uint8Array)
+        numPages = pdf.numPages
 
-    for (let pageNum = 1; pageNum <= numPages; pageNum++) {
-      const page = await pdf.getPage(pageNum)
-      const textContent = await page.getTextContent()
+        for (let pageNum = 1; pageNum <= numPages; pageNum++) {
+          const page = await pdf.getPage(pageNum)
+          const textContent = await page.getTextContent()
 
-      // Group items into lines by Y position (within a small tolerance)
-      const items: TextItemWithLayout[] = []
-      for (const item of textContent.items) {
-        if ('str' in item && typeof item.str === 'string') {
-          const str = item.str
-          if (!str && !('hasEOL' in item && item.hasEOL)) continue
-          const tx = (item as any).transform || [1, 0, 0, 1, 0, 0]
-          const x = tx[4] || 0
-          const y = tx[5] || 0
-          const height = (item as any).height || Math.abs(tx[3]) || 12
-          items.push({
-            str,
-            x,
-            y,
-            height,
-            hasEOL: (item as any).hasEOL,
-          })
-        }
-      }
-
-      // Sort items by Y descending (top to bottom), then by X ascending (left to right)
-      items.sort((a, b) => {
-        const yDiff = b.y - a.y
-        if (Math.abs(yDiff) > 4) {
-          return yDiff
-        }
-        return a.x - b.x
-      })
-
-      // Group items into lines
-      const lines: string[] = []
-      let currentLine: string[] = []
-      let currentY: number | null = null
-
-      for (const item of items) {
-        if (currentY === null) {
-          currentY = item.y
-          currentLine.push(item.str)
-        } else if (Math.abs(item.y - currentY) > 4) {
-          const lineText = currentLine.join(' ').replace(/\s+/g, ' ').trim()
-          if (lineText) lines.push(lineText)
-          currentLine = [item.str]
-          currentY = item.y
-        } else {
-          currentLine.push(item.str)
-        }
-      }
-
-      if (currentLine.length > 0) {
-        const lineText = currentLine.join(' ').replace(/\s+/g, ' ').trim()
-        if (lineText) lines.push(lineText)
-      }
-
-      for (const line of lines) {
-        if (!line) continue
-        allParagraphs.push(line)
-      }
-
-      const pageHtml = lines
-        .map((l) => {
-          const isHeading =
-            /^(indica[çc][ãa]o|biometria|estudo|conclus[ãa]o|relat[óo]rio|exame|diagn[óo]stico|laudo|paciente|m[ée]dico)/i.test(
-              l,
-            ) ||
-            (l === l.toUpperCase() && l.length > 5 && l.length < 50)
-          if (isHeading) {
-            return `<p class="my-2 font-bold text-gray-900 text-xs sm:text-sm">${escapeHtml(l)}</p>`
+          // Group items into lines by Y position (within a small tolerance)
+          const items: TextItemWithLayout[] = []
+          for (const item of textContent.items) {
+            if ('str' in item && typeof item.str === 'string') {
+              const str = item.str
+              if (!str && !('hasEOL' in item && item.hasEOL)) continue
+              const tx = (item as any).transform || [1, 0, 0, 1, 0, 0]
+              const x = tx[4] || 0
+              const y = tx[5] || 0
+              const height = (item as any).height || Math.abs(tx[3]) || 12
+              items.push({
+                str,
+                x,
+                y,
+                height,
+                hasEOL: (item as any).hasEOL,
+              })
+            }
           }
-          return `<p class="my-1 text-gray-700 leading-relaxed text-xs">${escapeHtml(l)}</p>`
-        })
-        .join('')
 
-      if (numPages > 1) {
-        pageSectionsHtml.push(
-          `<div class="mb-4 pb-2 border-b border-gray-100"><span class="text-[10px] font-bold text-[#0D7C9E] uppercase tracking-wider block mb-1">Página PDF ${pageNum} de ${numPages}</span>${pageHtml}</div>`,
-        )
-      } else {
-        pageSectionsHtml.push(pageHtml)
-      }
-    }
+          // Sort items by Y descending (top to bottom), then by X ascending (left to right)
+          items.sort((a, b) => {
+            const yDiff = b.y - a.y
+            if (Math.abs(yDiff) > 4) {
+              return yDiff
+            }
+            return a.x - b.x
+          })
+
+          // Group items into lines
+          const lines: string[] = []
+          let currentLine: string[] = []
+          let currentY: number | null = null
+
+          for (const item of items) {
+            if (currentY === null) {
+              currentY = item.y
+              currentLine.push(item.str)
+            } else if (Math.abs(item.y - currentY) > 4) {
+              const lineText = currentLine.join(' ').replace(/\s+/g, ' ').trim()
+              if (lineText) lines.push(lineText)
+              currentLine = [item.str]
+              currentY = item.y
+            } else {
+              currentLine.push(item.str)
+            }
+          }
+
+          if (currentLine.length > 0) {
+            const lineText = currentLine.join(' ').replace(/\s+/g, ' ').trim()
+            if (lineText) lines.push(lineText)
+          }
+
+          for (const line of lines) {
+            if (!line) continue
+            allParagraphs.push(line)
+          }
+
+          const pageHtml = lines
+            .map((l) => {
+              const isHeading =
+                /^(indica[çc][ãa]o|biometria|estudo|conclus[ãa]o|relat[óo]rio|exame|diagn[óo]stico|laudo|paciente|m[ée]dico)/i.test(
+                  l,
+                ) ||
+                (l === l.toUpperCase() && l.length > 5 && l.length < 50)
+              if (isHeading) {
+                return `<p class="my-2 font-bold text-gray-900 text-xs sm:text-sm">${escapeHtml(l)}</p>`
+              }
+              return `<p class="my-1 text-gray-700 leading-relaxed text-xs">${escapeHtml(l)}</p>`
+            })
+            .join('')
+
+          if (numPages > 1) {
+            pageSectionsHtml.push(
+              `<div class="mb-4 pb-2 border-b border-gray-100"><span class="text-[10px] font-bold text-[#0D7C9E] uppercase tracking-wider block mb-1">Página PDF ${pageNum} de ${numPages}</span>${pageHtml}</div>`,
+            )
+          } else {
+            pageSectionsHtml.push(pageHtml)
+          }
+        }
+      })(),
+      25000,
+      'Tempo limite excedido ao processar páginas do PDF.',
+    )
   } catch (pdfjsErr: any) {
     console.error(
-      '[pdfProcessor] Todas as estratégias do pdfjs-dist falharam. Acionando fallback nativo de emergência:',
+      '[pdfProcessor] pdfjs-dist falhou ou excedeu o tempo limite. Acionando fallback nativo de emergência:',
       pdfjsErr,
     )
 
     // Emergency native fallback extraction
-    const fallbackText = await fallbackPdfTextExtractor(uint8Array)
-    if (fallbackText.length > 0) {
-      usedFallback = true
-      allParagraphs.push(...fallbackText)
-      const pageHtml = fallbackText
-        .map((l) => `<p class="my-1 text-gray-700 leading-relaxed text-xs">${escapeHtml(l)}</p>`)
-        .join('')
-      pageSectionsHtml.push(pageHtml)
-    } else {
+    try {
+      const fallbackText = await withTimeout(
+        fallbackPdfTextExtractor(uint8Array),
+        5000,
+        'Tempo limite no fallback nativo de PDF.',
+      )
+      if (fallbackText.length > 0) {
+        usedFallback = true
+        allParagraphs.push(...fallbackText)
+        const pageHtml = fallbackText
+          .map((l) => `<p class="my-1 text-gray-700 leading-relaxed text-xs">${escapeHtml(l)}</p>`)
+          .join('')
+        pageSectionsHtml.push(pageHtml)
+      } else {
+        throw new Error(
+          `Não foi possível extrair o texto do PDF (${pdfjsErr?.message || 'Falha de leitura'}). Verifique se o documento não está protegido por senha ou corrompido.`,
+        )
+      }
+    } catch (fallbackErr: any) {
       throw new Error(
-        `Não foi possível carregar o leitor de PDF no navegador (${pdfjsErr?.message || 'Falha no leitor de PDF'}). Verifique o arquivo e tente novamente.`,
+        `Falha na leitura do PDF: ${fallbackErr?.message || pdfjsErr?.message || 'tempo de processamento esgotado'}. Verifique o arquivo e tente novamente.`,
       )
     }
   }

@@ -54,12 +54,26 @@ export function useDocxParser() {
 
       try {
         let result: ExtractedDocxContent
+
         if (isPdf) {
-          // Provide immediate console log for diagnostic tracking
+          // Enforce a strict 30s timeout safety net on parsing PDF so it can NEVER get permanently stuck
           console.info(
             `[useDocxParser] Iniciando extração do laudo PDF: ${file.name} (${file.size} bytes)`,
           )
-          result = await parsePdfFile(file)
+          const parsePromise = parsePdfFile(file)
+          const timeoutPromise = new Promise<never>((_, reject) =>
+            setTimeout(
+              () =>
+                reject(
+                  new Error(
+                    'Tempo de processamento esgotado (30s) ao ler o PDF. O arquivo pode estar corrompido ou protegido.',
+                  ),
+                ),
+              30000,
+            ),
+          )
+
+          result = await Promise.race([parsePromise, timeoutPromise])
         } else {
           console.info(
             `[useDocxParser] Iniciando extração do laudo Word: ${file.name} (${file.size} bytes)`,
@@ -95,9 +109,12 @@ export function useDocxParser() {
         let friendlyMsg = rawMsg
 
         if (isPdf) {
-          friendlyMsg = rawMsg.includes('Não foi possível')
-            ? rawMsg
-            : `Não foi possível processar o arquivo PDF (${rawMsg || 'Falha de leitura'}). Verifique o arquivo e tente novamente.`
+          friendlyMsg =
+            rawMsg.includes('Não foi possível') ||
+            rawMsg.includes('Tempo de processamento') ||
+            rawMsg.includes('Falha na leitura')
+              ? rawMsg
+              : `Não foi possível processar o arquivo PDF (${rawMsg || 'Falha de leitura'}). Verifique o arquivo e tente novamente.`
         } else {
           friendlyMsg =
             'O arquivo Word não pôde ser lido. Verifique se o arquivo é válido e tente novamente.'
