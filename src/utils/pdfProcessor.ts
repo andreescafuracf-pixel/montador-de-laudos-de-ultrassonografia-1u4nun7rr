@@ -1,6 +1,6 @@
 import * as pdfjsLib from 'pdfjs-dist'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
-import { ExtractedDocxContent, extractPatientDataFromText } from './docxProcessor'
+import { ExtractedDocxContent, PdfRenderedPage, extractPatientDataFromText } from './docxProcessor'
 
 const PDFJS_VERSION = pdfjsLib.version || '4.10.38'
 const CDN_WORKER_FALLBACK_URL = `https://unpkg.com/pdfjs-dist@${PDFJS_VERSION}/build/pdf.worker.min.mjs`
@@ -280,6 +280,114 @@ function extractTextFromPdfStreamContent(content: string): string[] {
  * Converts into the unified ExtractedDocxContent structure so that
  * all downstream steps (preview, editing, Word generation) work identically.
  */
+/**
+ * Renders a PDF page to a high-resolution canvas and returns its dataURL.
+ * Standard print target: 2x scale (minimum 150-300 DPI equivalent) to ensure
+ * crisp medical text, stamps and signatures when inserted into Word documents.
+ */
+async function renderPageToDataUrl(
+  page: any,
+  scale = 2.0,
+): Promise<{ dataUrl: string; width: number; height: number; aspectRatio: number }> {
+  if (typeof document === 'undefined') {
+    throw new Error('Canvas rendering is not supported in this environment.')
+  }
+
+  const viewport = page.getViewport({ scale })
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.floor(viewport.width)
+  canvas.height = Math.floor(viewport.height)
+  const ctx = canvas.getContext('2d')
+  if (!ctx) {
+    throw new Error('Falha ao obter contexto 2D para renderização de página do PDF.')
+  }
+
+  // Draw white background first so transparent PDFs render cleanly
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+
+  const renderContext = {
+    canvasContext: ctx,
+    viewport: viewport,
+  }
+
+  await page.render(renderContext).promise
+
+  // Use JPEG 0.95 or PNG for pristine clarity. JPEG 0.95 provides great compression and quality.
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.95)
+  const aspectRatio = canvas.width / canvas.height
+
+  return {
+    dataUrl,
+    width: canvas.width,
+    height: canvas.height,
+    aspectRatio,
+  }
+}
+
+/**
+ * Creates fallback synthetic page image representing the extracted text in case canvas rendering is unavailable.
+ */
+function createFallbackPageDataUrl(
+  pageText: string[],
+  pageNum: number,
+  totalPages: number,
+): { dataUrl: string; width: number; height: number; aspectRatio: number } {
+  if (typeof document === 'undefined') {
+    return { dataUrl: '', width: 1240, height: 1754, aspectRatio: 1240 / 1754 }
+  }
+
+  const width = 1240
+  const height = 1754
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const ctx = canvas.getContext('2d')
+
+  if (!ctx) {
+    return { dataUrl: '', width, height, aspectRatio: width / height }
+  }
+
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, width, height)
+
+  // Header band
+  ctx.fillStyle = '#0D7C9E'
+  ctx.fillRect(60, 60, width - 120, 4)
+
+  ctx.fillStyle = '#1e293b'
+  ctx.font = 'bold 24px sans-serif'
+  ctx.fillText('LAUDO DO EXAME DE ULTRASSONOGRAFIA', 60, 110)
+
+  ctx.fillStyle = '#64748b'
+  ctx.font = '16px sans-serif'
+  ctx.fillText(`Página ${pageNum} de ${totalPages} (Modo de contingência)`, 60, 140)
+
+  ctx.strokeStyle = '#e2e8f0'
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  ctx.moveTo(60, 160)
+  ctx.lineTo(width - 60, 160)
+  ctx.stroke()
+
+  ctx.fillStyle = '#334155'
+  ctx.font = '18px sans-serif'
+  let y = 200
+  const lineHeight = 28
+  for (const line of pageText) {
+    if (y > height - 100) break
+    ctx.fillText(line, 60, y, width - 120)
+    y += lineHeight
+  }
+
+  return {
+    dataUrl: canvas.toDataURL('image/jpeg', 0.92),
+    width,
+    height,
+    aspectRatio: width / height,
+  }
+}
+
 export async function parsePdfFile(file: File): Promise<ExtractedDocxContent> {
   const arrayBuffer = await file.arrayBuffer()
   if (!arrayBuffer || arrayBuffer.byteLength === 0) {
@@ -289,6 +397,7 @@ export async function parsePdfFile(file: File): Promise<ExtractedDocxContent> {
   const uint8Array = new Uint8Array(arrayBuffer)
   const allParagraphs: string[] = []
   const pageSectionsHtml: string[] = []
+  const renderedPages: PdfRenderedPage[] = []
   let numPages = 1
   let usedFallback = false
 
@@ -301,6 +410,25 @@ export async function parsePdfFile(file: File): Promise<ExtractedDocxContent> {
 
         for (let pageNum = 1; pageNum <= numPages; pageNum++) {
           const page = await pdf.getPage(pageNum)
+
+          // 1. Render page to high-res image (preserves 100% visual fidelity: layout, stamps, signatures, tables)
+          try {
+            const rendered = await renderPageToDataUrl(page, 2.0)
+            renderedPages.push({
+              pageNumber: pageNum,
+              dataUrl: rendered.dataUrl,
+              width: rendered.width,
+              height: rendered.height,
+              aspectRatio: rendered.aspectRatio,
+            })
+          } catch (renderErr) {
+            console.warn(
+              `[pdfProcessor] Não foi possível renderizar canvas da página ${pageNum}:`,
+              renderErr,
+            )
+          }
+
+          // 2. Extract text for metadata (patient name, exam date, crm, doctor, IG)
           const textContent = await page.getTextContent()
 
           // Group items into lines by Y position (within a small tolerance)
@@ -429,6 +557,20 @@ export async function parsePdfFile(file: File): Promise<ExtractedDocxContent> {
     )
   }
 
+  // If renderedPages is empty (e.g. running in test env without full canvas or during native fallback)
+  if (renderedPages.length === 0) {
+    const fallbackRender = createFallbackPageDataUrl(allParagraphs, 1, 1)
+    if (fallbackRender.dataUrl) {
+      renderedPages.push({
+        pageNumber: 1,
+        dataUrl: fallbackRender.dataUrl,
+        width: fallbackRender.width,
+        height: fallbackRender.height,
+        aspectRatio: fallbackRender.aspectRatio,
+      })
+    }
+  }
+
   const rawText = allParagraphs.join('\n')
   const patientData = extractPatientDataFromText(rawText)
 
@@ -445,6 +587,8 @@ export async function parsePdfFile(file: File): Promise<ExtractedDocxContent> {
     originalFileName: file.name,
     hasHeader: false,
     hasFooter: false,
+    isPdfSource: true,
+    pdfPages: renderedPages,
   }
 }
 

@@ -59,5 +59,6 @@ startxref
     expect(result.paragraphs.length).toBeGreaterThan(0)
     expect(result.rawText).toContain('MARIA APARECIDA')
     expect(result.patientData.patientName).toContain('MARIA APARECIDA')
+    expect(result.isPdfSource).toBe(true)
   })
 })

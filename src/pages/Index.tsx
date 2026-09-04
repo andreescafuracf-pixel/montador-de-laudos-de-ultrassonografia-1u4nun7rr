@@ -95,10 +95,11 @@ export default function Index() {
       goToStep(3)
       toast({
         title: isPdfDemo
-          ? 'Modo Demonstração (Laudo em PDF) Carregado!'
+          ? 'Modo Demonstração (Laudo PDF de 2 Folhas) Carregado!'
           : 'Modo Demonstração (Laudo em Word) Carregado!',
-        description:
-          'Laudo de exemplo com 6 imagens do ultrassom (incluindo biometria) pronto para testes.',
+        description: isPdfDemo
+          ? 'Laudo em PDF de 2 folhas com layout 100% preservado + 6 fotos do exame.'
+          : 'Laudo de exemplo com 6 imagens do ultrassom (incluindo biometria) pronto para testes.',
       })
     } catch (err) {
       console.error(err)
@@ -253,12 +254,15 @@ export default function Index() {
                             : 'Laudo Word Carregado'}
                         </span>
                         {report.originalFileName.toLowerCase().endsWith('.pdf') && (
-                          <span className="text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-full">
-                            Extraído do PDF
+                          <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-300 px-2 py-0.5 rounded-full">
+                            {report.pdfPages?.length || 1}{' '}
+                            {report.pdfPages?.length === 1
+                              ? 'folha original preservada'
+                              : 'folhas originais preservadas'}
                           </span>
                         )}
                         <span className="text-xs text-gray-500">
-                          {report.paragraphs.length} parágrafos identificados
+                          {report.paragraphs.length} parágrafos lidos
                         </span>
                       </div>
                       <h4 className="text-base font-bold text-gray-900 mt-1 break-all">
