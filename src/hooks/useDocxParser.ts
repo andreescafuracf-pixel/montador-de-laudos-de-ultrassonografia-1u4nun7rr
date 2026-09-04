@@ -74,34 +74,39 @@ export function useDocxParser() {
         setReport(result)
         toast({
           title: isPdf
-            ? 'Laudo em PDF carregado com sucesso!'
+            ? 'Laudo em PDF processado com sucesso!'
             : 'Laudo Word carregado com sucesso!',
           description: `Arquivo: ${file.name} (${result.paragraphs.length} parágrafos identificados)`,
         })
         return result
       } catch (err: any) {
-        console.error('[useDocxParser] Erro capturado ao ler laudo:', {
+        // Detailed console diagnostics with full error object and stack trace
+        console.error('[useDocxParser] Falha detalhada ao processar arquivo:', {
           fileName: file?.name,
           fileSize: file?.size,
+          fileType: file?.type,
           isPdf,
-          error: err,
-          message: err?.message,
-          stack: err?.stack,
+          errorObject: err,
+          errorMessage: err?.message,
+          errorStack: err?.stack,
         })
-        let errMsg = err?.message || ''
-        if (
-          !errMsg ||
-          errMsg.toLowerCase().includes('failed to fetch') ||
-          errMsg.toLowerCase().includes('worker')
-        ) {
-          errMsg = isPdf
-            ? `Não foi possível carregar o leitor de PDF no navegador (${err?.message || 'Erro no Worker'}). Verifique o arquivo e tente novamente.`
-            : 'O arquivo Word não pôde ser lido. Verifique se o arquivo é válido.'
+
+        const rawMsg = err?.message || ''
+        let friendlyMsg = rawMsg
+
+        if (isPdf) {
+          friendlyMsg = rawMsg.includes('Não foi possível')
+            ? rawMsg
+            : `Não foi possível processar o arquivo PDF (${rawMsg || 'Falha de leitura'}). Verifique o arquivo e tente novamente.`
+        } else {
+          friendlyMsg =
+            'O arquivo Word não pôde ser lido. Verifique se o arquivo é válido e tente novamente.'
         }
-        setError(errMsg)
+
+        setError(friendlyMsg)
         toast({
           title: 'Erro ao processar laudo',
-          description: errMsg,
+          description: friendlyMsg,
           variant: 'destructive',
         })
         return null
