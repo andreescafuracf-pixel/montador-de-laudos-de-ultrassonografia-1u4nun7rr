@@ -34,7 +34,7 @@ export function PatientDataCard({ patientData, onUpdateField, fileName }: Patien
                 Dados Identificados no Laudo
                 <span className="text-xs bg-emerald-100 text-emerald-800 font-semibold px-2 py-0.5 rounded-full flex items-center gap-1">
                   <CheckCircle2 className="w-3 h-3" />
-                  Extraído do Word
+                  {fileName.toLowerCase().endsWith('.pdf') ? 'Extraído do PDF' : 'Extraído do Word'}
                 </span>
               </CardTitle>
               <CardDescription className="text-xs text-gray-500 truncate max-w-md">

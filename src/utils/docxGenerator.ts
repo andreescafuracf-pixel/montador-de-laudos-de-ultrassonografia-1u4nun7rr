@@ -26,8 +26,8 @@ export async function generateDocxDocument(
   if (template.originalFileArrayBuffer) {
     zip = await JSZip.loadAsync(template.originalFileArrayBuffer)
   } else {
-    // Generate clean base docx template
-    zip = await createBlankDocxZip()
+    // Generate clean base docx template populated with report text (e.g. from PDF input)
+    zip = await createDocxFromTemplate(template)
   }
 
   // Prepare images to be added into Word zip package
@@ -400,7 +400,16 @@ function getDefaultDocumentXml(): string {
 </w:document>`
 }
 
-async function createBlankDocxZip(): Promise<JSZip> {
+function escapeXml(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;')
+}
+
+async function createDocxFromTemplate(template: ExtractedDocxContent): Promise<JSZip> {
   const zip = new JSZip()
   zip.file(
     '[Content_Types].xml',
@@ -412,6 +421,8 @@ async function createBlankDocxZip(): Promise<JSZip> {
   <Default Extension="jpeg" ContentType="image/jpeg"/>
   <Default Extension="png" ContentType="image/png"/>
   <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+  <Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>
+  <Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>
 </Types>`,
   )
 
@@ -423,8 +434,217 @@ async function createBlankDocxZip(): Promise<JSZip> {
 </Relationships>`,
   )
 
-  zip.file('word/document.xml', getDefaultDocumentXml())
-  zip.file('word/_rels/document.xml.rels', getDefaultDocRelsXml())
+  zip.file(
+    'word/_rels/document.xml.rels',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rIdH1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>
+  <Relationship Id="rIdF1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>
+</Relationships>`,
+  )
+
+  // Header with clinical center branding
+  zip.file(
+    'word/header1.xml',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:p>
+    <w:pPr>
+      <w:jc w:val="center"/>
+      <w:spacing w:after="80"/>
+    </w:pPr>
+    <w:r>
+      <w:rPr>
+        <w:b/>
+        <w:color w:val="0D7C9E"/>
+        <w:sz w:val="24"/>
+      </w:rPr>
+      <w:t>CENTRO DE DIAGNÓSTICO POR IMAGEM</w:t>
+    </w:r>
+  </w:p>
+  <w:p>
+    <w:pPr>
+      <w:jc w:val="center"/>
+      <w:spacing w:after="160"/>
+      <w:pBdr>
+        <w:bottom w:val="single" w:sz="12" w:space="4" w:color="0D7C9E"/>
+      </w:pBdr>
+    </w:pPr>
+    <w:r>
+      <w:rPr>
+        <w:color w:val="666666"/>
+        <w:sz w:val="18"/>
+      </w:rPr>
+      <w:t>Ultrassonografia Geral e Obstétrica de Alta Resolução</w:t>
+    </w:r>
+  </w:p>
+</w:hdr>`,
+  )
+
+  // Footer
+  zip.file(
+    'word/footer1.xml',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:p>
+    <w:pPr>
+      <w:jc w:val="center"/>
+      <w:pBdr>
+        <w:top w:val="single" w:sz="6" w:space="4" w:color="CCCCCC"/>
+      </w:pBdr>
+    </w:pPr>
+    <w:r>
+      <w:rPr>
+        <w:sz w:val="16"/>
+        <w:color w:val="888888"/>
+      </w:rPr>
+      <w:t>Laudo emitido eletronicamente • Montador de Laudos de Ultrassonografia</w:t>
+    </w:r>
+  </w:p>
+</w:ftr>`,
+  )
+
+  // Document XML with patient box and clinical paragraphs
+  const pData = template.patientData
+  let docBodyContent = `
+    <w:tbl>
+      <w:tblPr>
+        <w:tblW w:w="0" w:type="auto"/>
+        <w:tblBorders>
+          <w:top w:val="single" w:sz="6" w:space="0" w:color="D1D5DB"/>
+          <w:left w:val="single" w:sz="6" w:space="0" w:color="D1D5DB"/>
+          <w:bottom w:val="single" w:sz="6" w:space="0" w:color="D1D5DB"/>
+          <w:right w:val="single" w:sz="6" w:space="0" w:color="D1D5DB"/>
+          <w:insideH w:val="none"/>
+          <w:insideV w:val="none"/>
+        </w:tblBorders>
+        <w:tblCellMar>
+          <w:top w:w="120" w:type="dxa"/>
+          <w:left w:w="160" w:type="dxa"/>
+          <w:bottom w:w="120" w:type="dxa"/>
+          <w:right w:w="160" w:type="dxa"/>
+        </w:tblCellMar>
+      </w:tblPr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:shd w:val="clear" w:color="auto" w:fill="F8FAFC"/>
+          </w:tcPr>
+          <w:p>
+            <w:r><w:rPr><w:b/><w:color w:val="0D7C9E"/><w:sz w:val="18"/></w:rPr><w:t>DADOS DO PACIENTE E DO EXAME</w:t></w:r>
+          </w:p>
+          <w:p>
+            <w:r><w:rPr><w:b/><w:sz w:val="18"/></w:rPr><w:t>Paciente: </w:t></w:r>
+            <w:r><w:rPr><w:sz w:val="18"/></w:rPr><w:t>${escapeXml(pData.patientName || '—')}</w:t></w:r>
+          </w:p>
+          <w:p>
+            <w:r><w:rPr><w:b/><w:sz w:val="18"/></w:rPr><w:t>Exame: </w:t></w:r>
+            <w:r><w:rPr><w:sz w:val="18"/></w:rPr><w:t>${escapeXml(pData.examType || 'ULTRASSONOGRAFIA')}    </w:t></w:r>
+            <w:r><w:rPr><w:b/><w:sz w:val="18"/></w:rPr><w:t>Data: </w:t></w:r>
+            <w:r><w:rPr><w:sz w:val="18"/></w:rPr><w:t>${escapeXml(pData.examDate || '—')}</w:t></w:r>
+          </w:p>
+          <w:p>
+            <w:r><w:rPr><w:b/><w:sz w:val="18"/></w:rPr><w:t>Médico: </w:t></w:r>
+            <w:r><w:rPr><w:sz w:val="18"/></w:rPr><w:t>${escapeXml(pData.doctorName || 'Dr(a).')} ${pData.crm ? `(${escapeXml(pData.crm)})` : ''}    </w:t></w:r>
+            <w:r><w:rPr><w:b/><w:sz w:val="18"/></w:rPr><w:t>I.G.: </w:t></w:r>
+            <w:r><w:rPr><w:sz w:val="18"/></w:rPr><w:t>${escapeXml(pData.gestationalAge || '—')}</w:t></w:r>
+          </w:p>
+        </w:tc>
+      </w:tr>
+    </w:tbl>
+    <w:p>
+      <w:pPr>
+        <w:jc w:val="center"/>
+        <w:spacing w:before="200" w:after="160"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:color w:val="0D7C9E"/>
+          <w:sz w:val="22"/>
+        </w:rPr>
+        <w:t>LAUDO DO EXAME</w:t>
+      </w:r>
+    </w:p>
+  `
+
+  for (const para of template.paragraphs) {
+    const isHeading =
+      /^(indica[çc][ãa]o|biometria|estudo|conclus[ãa]o|relat[óo]rio|exame|diagn[óo]stico|laudo|observa[çc][õo]es)/i.test(
+        para,
+      ) ||
+      (para === para.toUpperCase() && para.length > 5 && para.length < 50)
+
+    docBodyContent += `
+      <w:p>
+        <w:pPr>
+          <w:spacing w:before="${isHeading ? '140' : '40'}" w:after="40" w:line="240" w:lineRule="auto"/>
+        </w:pPr>
+        <w:r>
+          <w:rPr>
+            ${isHeading ? '<w:b/><w:color w:val="0D7C9E"/><w:sz w:val="20"/>' : '<w:sz w:val="19"/>'}
+          </w:rPr>
+          <w:t>${escapeXml(para)}</w:t>
+        </w:r>
+      </w:p>
+    `
+  }
+
+  // Doctor signature block if available
+  if (pData.doctorName) {
+    docBodyContent += `
+      <w:p>
+        <w:pPr>
+          <w:jc w:val="center"/>
+          <w:spacing w:before="360" w:after="60"/>
+        </w:pPr>
+        <w:r>
+          <w:rPr><w:b/><w:sz w:val="18"/></w:rPr>
+          <w:t>_____________________________________________</w:t>
+        </w:r>
+      </w:p>
+      <w:p>
+        <w:pPr>
+          <w:jc w:val="center"/>
+          <w:spacing w:before="20" w:after="20"/>
+        </w:pPr>
+        <w:r>
+          <w:rPr><w:b/><w:sz w:val="18"/></w:rPr>
+          <w:t>${escapeXml(pData.doctorName)}</w:t>
+        </w:r>
+      </w:p>
+      ${
+        pData.crm
+          ? `<w:p>
+        <w:pPr>
+          <w:jc w:val="center"/>
+          <w:spacing w:before="0" w:after="100"/>
+        </w:pPr>
+        <w:r>
+          <w:rPr><w:color w:val="666666"/><w:sz w:val="16"/></w:rPr>
+          <w:t>${escapeXml(pData.crm)}</w:t>
+        </w:r>
+      </w:p>`
+          : ''
+      }
+    `
+  }
+
+  const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <w:body>
+    ${docBodyContent}
+    <w:sectPr>
+      <w:headerReference w:type="default" r:id="rIdH1"/>
+      <w:footerReference w:type="default" r:id="rIdF1"/>
+      <w:pgSz w:w="11906" w:h="16838"/>
+      <w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="708" w:footer="708" w:gutter="0"/>
+    </w:sectPr>
+  </w:body>
+</w:document>`
+
+  zip.file('word/document.xml', docXml)
 
   return zip
 }

@@ -3,7 +3,7 @@ import { ExamImage } from './imageUtils'
 
 import JSZip from 'jszip'
 
-export async function createDemoReportAndImages(): Promise<{
+export async function createDemoReportAndImages(isPdf = false): Promise<{
   report: ExtractedDocxContent
   images: ExamImage[]
 }> {
@@ -49,8 +49,10 @@ export async function createDemoReportAndImages(): Promise<{
     })
     .join('')
 
-  // Build a synthetic valid DOCX ArrayBuffer so that generateDocxDocument has a real Word base
-  const demoDocxArrayBuffer = await createDemoDocxArrayBuffer(paragraphs, patientData)
+  // Build a synthetic valid DOCX ArrayBuffer if Word mode, or omit it if PDF mode
+  const demoDocxArrayBuffer = isPdf
+    ? undefined
+    : await createDemoDocxArrayBuffer(paragraphs, patientData)
 
   const report: ExtractedDocxContent = {
     rawText: paragraphs.join('\n'),
@@ -58,10 +60,12 @@ export async function createDemoReportAndImages(): Promise<{
     paragraphs,
     tables: [],
     patientData,
-    originalFileName: 'Modelo_Laudo_Obstetrico_Padrao.docx',
+    originalFileName: isPdf
+      ? 'Laudo_Obstetrico_Exame_Clínico.pdf'
+      : 'Modelo_Laudo_Obstetrico_Padrao.docx',
     originalFileArrayBuffer: demoDocxArrayBuffer,
-    hasHeader: true,
-    hasFooter: true,
+    hasHeader: !isPdf,
+    hasFooter: !isPdf,
   }
 
   // Generate synthetic ultrasound exam images using HTML Canvas (clean SVG ultrasound aesthetic)

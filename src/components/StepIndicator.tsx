@@ -18,8 +18,8 @@ interface StepIndicatorProps {
 export const steps: StepItem[] = [
   {
     number: 1,
-    title: 'Laudo Word',
-    subtitle: 'Modelo & Conteúdo',
+    title: 'Laudo Clínico',
+    subtitle: 'Word (.docx) ou PDF',
     icon: <FileText className="w-5 h-5" />,
   },
   {
