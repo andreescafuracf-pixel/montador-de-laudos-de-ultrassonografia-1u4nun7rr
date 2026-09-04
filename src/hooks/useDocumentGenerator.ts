@@ -88,7 +88,11 @@ export function useDocumentGenerator() {
     a.download = filename
     document.body.appendChild(a)
     a.click()
-    document.body.removeChild(a)
+    if (a.parentNode === document.body) {
+      document.body.removeChild(a)
+    } else if (a.parentNode) {
+      a.parentNode.removeChild(a)
+    }
   }, [])
 
   const clearGenerated = useCallback(() => {

@@ -63,10 +63,28 @@ export async function generateDocxDocument(
   }
 
   // Save sectPr (page setup/header/footer references)
+  // Look specifically for direct child sectPr of body, or any sectPr
   let sectPrNode: Element | null = null
-  const existingSectPr = bodyNode.getElementsByTagName('w:sectPr')
-  if (existingSectPr.length > 0) {
-    sectPrNode = existingSectPr[existingSectPr.length - 1].cloneNode(true) as Element
+  const allSectPrs = Array.from(bodyNode.getElementsByTagName('w:sectPr'))
+  const directBodySectPr = Array.from(bodyNode.childNodes).find(
+    (n) => n.nodeType === 1 && (n as Element).localName === 'sectPr',
+  ) as Element | undefined
+
+  const referenceSectPr =
+    directBodySectPr || (allSectPrs.length > 0 ? allSectPrs[allSectPrs.length - 1] : null)
+  if (referenceSectPr) {
+    sectPrNode = referenceSectPr.cloneNode(true) as Element
+  }
+
+  // Helper to safely append or insert before direct sectPr in bodyNode
+  const appendToBody = (node: Node) => {
+    // If the body has a direct child w:sectPr at the bottom, insert before it
+    const lastChild = bodyNode.lastElementChild
+    if (lastChild && lastChild.localName === 'sectPr') {
+      bodyNode.insertBefore(node, lastChild)
+    } else {
+      bodyNode.appendChild(node)
+    }
   }
 
   // Add a Page Break before appending images
@@ -78,11 +96,7 @@ export async function generateDocxDocument(
     </w:p>
   `
   const pageBreakNode = parseXmlFragment(pageBreakXml)
-  if (existingSectPr.length > 0) {
-    bodyNode.insertBefore(pageBreakNode, existingSectPr[existingSectPr.length - 1])
-  } else {
-    bodyNode.appendChild(pageBreakNode)
-  }
+  appendToBody(pageBreakNode)
 
   // Add heading for Exam Images
   const headingXml = `
@@ -103,11 +117,7 @@ export async function generateDocxDocument(
     </w:p>
   `
   const headingNode = parseXmlFragment(headingXml)
-  if (existingSectPr.length > 0) {
-    bodyNode.insertBefore(headingNode, existingSectPr[existingSectPr.length - 1])
-  } else {
-    bodyNode.appendChild(headingNode)
-  }
+  appendToBody(headingNode)
 
   // Group images into pages / grid
   // Standard images: 2 per line, up to 4-6 per page depending on size
@@ -147,30 +157,18 @@ export async function generateDocxDocument(
       // Flush previous row if any
       if (itemsInCurrentRow.length > 0) {
         const rowNode = createStandardImageRowParagraph(itemsInCurrentRow)
-        if (existingSectPr.length > 0) {
-          bodyNode.insertBefore(rowNode, existingSectPr[existingSectPr.length - 1])
-        } else {
-          bodyNode.appendChild(rowNode)
-        }
+        appendToBody(rowNode)
         itemsInCurrentRow = []
       }
 
       // Add biometry image paragraph
       const biometryNode = createBiometryImageParagraph(rId, docPrId, img.name, i + 1)
-      if (existingSectPr.length > 0) {
-        bodyNode.insertBefore(biometryNode, existingSectPr[existingSectPr.length - 1])
-      } else {
-        bodyNode.appendChild(biometryNode)
-      }
+      appendToBody(biometryNode)
     } else {
       itemsInCurrentRow.push({ rId, image: img, docPrId })
       if (itemsInCurrentRow.length === 2) {
         const rowNode = createStandardImageRowParagraph(itemsInCurrentRow)
-        if (existingSectPr.length > 0) {
-          bodyNode.insertBefore(rowNode, existingSectPr[existingSectPr.length - 1])
-        } else {
-          bodyNode.appendChild(rowNode)
-        }
+        appendToBody(rowNode)
         itemsInCurrentRow = []
       }
     }
@@ -179,18 +177,23 @@ export async function generateDocxDocument(
   // Flush leftover standard images
   if (itemsInCurrentRow.length > 0) {
     const rowNode = createStandardImageRowParagraph(itemsInCurrentRow)
-    if (existingSectPr.length > 0) {
-      bodyNode.insertBefore(rowNode, existingSectPr[existingSectPr.length - 1])
-    } else {
-      bodyNode.appendChild(rowNode)
-    }
+    appendToBody(rowNode)
   }
 
-  // Put sectPr at the very end
+  // Put sectPr at the very end of w:body
+  // Only remove direct children of bodyNode to preserve inner table/section properties if any
   if (sectPrNode) {
-    const finalSectPrs = bodyNode.getElementsByTagName('w:sectPr')
-    while (finalSectPrs.length > 0) {
-      bodyNode.removeChild(finalSectPrs[0])
+    const directSectPrs = Array.from(bodyNode.childNodes).filter(
+      (n) => n.nodeType === 1 && (n as Element).localName === 'sectPr',
+    )
+    for (const pr of directSectPrs) {
+      try {
+        if (pr.parentNode === bodyNode) {
+          bodyNode.removeChild(pr)
+        }
+      } catch (err) {
+        console.warn('Could not remove direct sectPr:', err)
+      }
     }
     bodyNode.appendChild(sectPrNode)
   }
