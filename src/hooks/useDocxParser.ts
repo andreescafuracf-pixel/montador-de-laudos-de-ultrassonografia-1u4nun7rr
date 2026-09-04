@@ -80,7 +80,14 @@ export function useDocxParser() {
         })
         return result
       } catch (err: any) {
-        console.error('Erro ao ler laudo:', err)
+        console.error('[useDocxParser] Erro capturado ao ler laudo:', {
+          fileName: file?.name,
+          fileSize: file?.size,
+          isPdf,
+          error: err,
+          message: err?.message,
+          stack: err?.stack,
+        })
         let errMsg = err?.message || ''
         if (
           !errMsg ||
@@ -88,7 +95,7 @@ export function useDocxParser() {
           errMsg.toLowerCase().includes('worker')
         ) {
           errMsg = isPdf
-            ? 'Não foi possível carregar o leitor de PDF no navegador. Verifique o arquivo e tente novamente.'
+            ? `Não foi possível carregar o leitor de PDF no navegador (${err?.message || 'Erro no Worker'}). Verifique o arquivo e tente novamente.`
             : 'O arquivo Word não pôde ser lido. Verifique se o arquivo é válido.'
         }
         setError(errMsg)

@@ -1,43 +1,49 @@
 import * as pdfjsLib from 'pdfjs-dist'
+import PdfWorkerConstructor from 'pdfjs-dist/build/pdf.worker.min.mjs?worker'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { ExtractedDocxContent, extractPatientDataFromText } from './docxProcessor'
 
+const PDFJS_VERSION = pdfjsLib.version || '4.10.38'
+const CDN_WORKER_FALLBACK_URL = `https://unpkg.com/pdfjs-dist@${PDFJS_VERSION}/build/pdf.worker.min.mjs`
+
 /**
  * Configure worker URL safely for both local dev and production builds.
- * Vite resolves ?url as the bundled static asset path or base64 data-url.
- * As a fallback for environments where relative worker URLs may not resolve,
- * we also configure a robust absolute URL resolver and handle fake worker fallback.
+ * Sets workerSrc to a reliable worker script (bundled asset or CDN mirror).
  */
-function ensureWorkerConfigured() {
+function configurePdfWorker(): void {
   if (typeof window === 'undefined' || !pdfjsLib.GlobalWorkerOptions) {
     return
   }
 
   if (!pdfjsLib.GlobalWorkerOptions.workerSrc) {
     try {
-      // If pdfWorkerUrl is already a full URL or blob/data URL, use it directly.
-      // Otherwise convert to an absolute URL based on window.location.href.
+      let resolvedUrl = pdfWorkerUrl
       if (
-        pdfWorkerUrl.startsWith('http://') ||
-        pdfWorkerUrl.startsWith('https://') ||
-        pdfWorkerUrl.startsWith('data:') ||
-        pdfWorkerUrl.startsWith('blob:')
+        typeof resolvedUrl === 'string' &&
+        !resolvedUrl.startsWith('http://') &&
+        !resolvedUrl.startsWith('https://') &&
+        !resolvedUrl.startsWith('data:') &&
+        !resolvedUrl.startsWith('blob:')
       ) {
-        pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
-      } else {
-        pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
-          pdfWorkerUrl,
-          window.location.href,
-        ).toString()
+        resolvedUrl = new URL(pdfWorkerUrl, window.location.href).toString()
       }
+      pdfjsLib.GlobalWorkerOptions.workerSrc = resolvedUrl || CDN_WORKER_FALLBACK_URL
+      console.info(
+        '[pdfProcessor] PDF.js workerSrc configurado para:',
+        pdfjsLib.GlobalWorkerOptions.workerSrc,
+      )
     } catch {
-      pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
+      pdfjsLib.GlobalWorkerOptions.workerSrc = CDN_WORKER_FALLBACK_URL
+      console.info(
+        '[pdfProcessor] PDF.js workerSrc configurado com fallback CDN:',
+        CDN_WORKER_FALLBACK_URL,
+      )
     }
   }
 }
 
 // Initial setup
-ensureWorkerConfigured()
+configurePdfWorker()
 
 interface TextItemWithLayout {
   str: string
@@ -48,25 +54,105 @@ interface TextItemWithLayout {
 }
 
 /**
+ * Creates and loads a PDF document with progressive fallbacks:
+ * 1. Primary: configured worker (workerPort or local workerSrc)
+ * 2. Fallback: CDN workerSrc
+ * 3. Fallback: fake worker / in-main-thread execution
+ */
+async function loadPdfDocumentWithFallbacks(
+  uint8Array: Uint8Array,
+): Promise<pdfjsLib.PDFDocumentProxy> {
+  configurePdfWorker()
+
+  // Attempt 1: primary configuration using workerPort with Vite ?worker constructor
+  try {
+    if (typeof Worker !== 'undefined' && typeof PdfWorkerConstructor === 'function') {
+      try {
+        const dedicatedWorker = new PdfWorkerConstructor()
+        const taskDedicated = pdfjsLib.getDocument({
+          data: uint8Array.slice(),
+          worker: new pdfjsLib.PDFWorker({ port: dedicatedWorker as any }),
+          useSystemFonts: true,
+          isEvalSupported: false,
+        })
+        return await taskDedicated.promise
+      } catch (errWorkerCons) {
+        console.warn(
+          '[pdfProcessor] Tentativa com worker dedicado falhou, tentando workerSrc:',
+          errWorkerCons,
+        )
+      }
+    }
+
+    const task = pdfjsLib.getDocument({
+      data: uint8Array.slice(),
+      useSystemFonts: true,
+      isEvalSupported: false,
+    })
+    return await task.promise
+  } catch (errFirst: any) {
+    console.warn(
+      '[pdfProcessor] Falha na 1ª tentativa de carregar PDF:',
+      errFirst?.message || errFirst,
+    )
+
+    // Attempt 2: Reset worker and try CDN worker
+    try {
+      if (pdfjsLib.GlobalWorkerOptions) {
+        pdfjsLib.GlobalWorkerOptions.workerPort = null as any
+        pdfjsLib.GlobalWorkerOptions.workerSrc = CDN_WORKER_FALLBACK_URL
+      }
+      console.info(
+        '[pdfProcessor] Tentando 2ª tentativa com CDN workerSrc:',
+        CDN_WORKER_FALLBACK_URL,
+      )
+
+      const taskCdn = pdfjsLib.getDocument({
+        data: uint8Array.slice(),
+        useSystemFonts: true,
+        isEvalSupported: false,
+      })
+      return await taskCdn.promise
+    } catch (errSecond: any) {
+      console.warn('[pdfProcessor] Falha na 2ª tentativa com CDN:', errSecond?.message || errSecond)
+
+      // Attempt 3: In-main-thread fake worker
+      try {
+        if (pdfjsLib.GlobalWorkerOptions) {
+          pdfjsLib.GlobalWorkerOptions.workerPort = null as any
+          pdfjsLib.GlobalWorkerOptions.workerSrc = ''
+        }
+        const taskFallback = pdfjsLib.getDocument({
+          data: uint8Array.slice(),
+          useSystemFonts: true,
+          isEvalSupported: false,
+          disableAutoFetch: true,
+          disableStream: true,
+        })
+        return await taskFallback.promise
+      } catch (errFinal: any) {
+        console.error('[pdfProcessor] Todas as estratégias para abrir o PDF falharam:', errFinal)
+        throw new Error(
+          errFinal?.message ||
+            'Não foi possível inicializar o leitor de PDF no navegador. Verifique o arquivo e tente novamente.',
+        )
+      }
+    }
+  }
+}
+
+/**
  * Extracts text and paragraphs from a PDF file using pdfjs-dist.
  * Converts into the unified ExtractedDocxContent structure so that
  * all downstream steps (preview, editing, Word generation) work identically.
  */
 export async function parsePdfFile(file: File): Promise<ExtractedDocxContent> {
-  ensureWorkerConfigured()
-
   const arrayBuffer = await file.arrayBuffer()
   if (!arrayBuffer || arrayBuffer.byteLength === 0) {
     throw new Error('O arquivo PDF selecionado está vazio (0 bytes).')
   }
 
-  const loadingTask = pdfjsLib.getDocument({
-    data: new Uint8Array(arrayBuffer),
-    useSystemFonts: true,
-    isEvalSupported: false,
-  })
-
-  const pdf = await loadingTask.promise
+  const pdf = await loadPdfDocumentWithFallbacks(new Uint8Array(arrayBuffer))
   const numPages = pdf.numPages
   const allParagraphs: string[] = []
   const pageSectionsHtml: string[] = []
